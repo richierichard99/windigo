@@ -1,0 +1,28 @@
+version: '3'
+
+vars:
+  DB: data/dev.db
+  SCHEMA: db/schema.sql
+
+tasks:
+  bootstrap:
+    desc: Recreate the dev database from db/schema.sql (wipes any existing data)
+    cmds:
+      - rm -rf data
+      - mkdir -p data
+      - sqlite3 {{.DB}} "PRAGMA journal_mode=WAL;" # persistent; stored in the db header
+    generates:
+      - '{{.DB}}'
+
+  clean:
+    desc: Remove the dev database and WAL/SHM companions
+    cmds:
+      - rm -rf data
+
+  db:
+    desc: Open a sqlite3 shell on the dev database
+    cmds:
+      - sqlite3 {{.DB}}
+    preconditions:
+      - sh: test -f {{.DB}}
+        msg: "no dev database — run `task bootstrap` first"

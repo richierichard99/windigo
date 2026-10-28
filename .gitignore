@@ -1,0 +1,11 @@
+# SQLite dev data — never commit; always recreatable via `task bootstrap` (tdrs/02 §4)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Go
+*.test
+
+# macOS
+.DS_Store
