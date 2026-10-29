@@ -167,3 +167,21 @@ installation on the Pi, schema drift between binaries — designed out (§1).*
 modifies the README/db layout note that schema.sql is 'applied by
 task bootstrap' — it is now db/migrations/0001_init.sql applied by the
 API's embedded goose."*
+
+*"Update (same day): the first migration is `db/migrations/0001_stations.sql`
+— the stations table only, `observations` deliberately deferred to its own
+numbered migration, so no schema.sql is ever needed. The 'init migration'
+framing above is retired: migrations are just numbered changes; seed data
+stays out of migrations entirely (it belongs in `task seed`, tdrs/02).
+goose v3 couples up and down inside one annotated file
+(`-- +goose Up` / `-- +goose Down`), so §1's `00NN_description.up.sql`
+naming becomes `00NN_description.sql` — a separate `.up.sql` collides on
+the parsed version. The `db/` package now carries the shared DSN contract
+(§3/§4), with a temporary `cmd/migrate` stand-in until the API takes over
+migration at open."*
+
+*"Update (2026-10-29, later): the `db` package moves under `internal/`
+— `windigo/internal/db` — i.e. paths above read `internal/db/migrations/`.
+House-style visibility fence only: the compiler restriction makes no
+practical difference to this unpublished single-binary module (§2's
+compact-layout reasoning stands either way)."*

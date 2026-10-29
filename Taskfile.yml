@@ -2,17 +2,21 @@ version: '3'
 
 vars:
   DB: data/dev.db
-  SCHEMA: db/schema.sql
 
 tasks:
   bootstrap:
-    desc: Recreate the dev database from db/schema.sql (wipes any existing data)
+    desc: Recreate the dev database by running the embedded migrations (wipes any existing data)
     cmds:
       - rm -rf data
       - mkdir -p data
-      - sqlite3 {{.DB}} "PRAGMA journal_mode=WAL;" # persistent; stored in the db header
+      - go run ./cmd/migrate
     generates:
       - '{{.DB}}'
+
+  migrate:
+    desc: Run embedded migrations against the dev database in place (iterate on schema during dev)
+    cmds:
+      - go run ./cmd/migrate
 
   clean:
     desc: Remove the dev database and WAL/SHM companions

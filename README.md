@@ -5,35 +5,43 @@ wind-focused data in SQLite, serves historic queries over a small read-only API,
 and is viewable from a simple client-side TUI. Targets a Raspberry Pi Zero 2 W,
 but developed and inspectable entirely on a local machine.
 
-**Status: pre-code.** Only the scaffolding (schema, dev tooling, this README) and
-the decision records in [`tdrs/`](tdrs/) exist so far.
+**Status: pre-code.** Decision records in [`tdrs/`](tdrs/), the database
+connection/migration package in [`internal/db/`](internal/db/), and dev tooling exist; scraper, API
+and TUI do not yet.
 
 ## Prerequisites
 
 | Tool | Why | Install |
 |---|---|---|
 | [Task](https://taskfile.dev) | orchestrates every dev operation | `brew install go-task` |
-| `sqlite3` | schema application + DB inspection (ships with macOS) | — |
-| Go (1.23+) | needed once the scraper/API code lands | `brew install go` |
+| `sqlite3` | DB inspection (`task db`; ships with macOS) | — |
+| [Go](https://go.dev) 1.26+ | the db package, migrations, and later the scraper/API | `brew install go` |
 
 ## Quickstart
 
 ```sh
-task bootstrap   # fresh data/dev.db, built from db/schema.sql, WAL mode
-task db          # open a sqlite3 shell on the dev DB
-task clean       # wipe the dev DB
+go test ./...     # run the Go tests
+task bootstrap    # fresh data/dev.db, built by running the embedded migrations (WAL via the shared DSN)
+task migrate      # apply pending migrations to the dev DB in place
+task db           # open a sqlite3 shell on the dev DB
+task clean        # wipe the dev DB
 ```
 
 `bootstrap` is destructively idempotent — running it again always rebuilds the
-database from `db/schema.sql`. Nothing under `data/` is ever committed; the DB is
+database from `db/migrations`. `migrate` leaves the dev DB alone and only applies
+pending migrations. Nothing under `data/` is ever committed; the DB is
 recreatable from nothing at any time.
 
 ## Layout
 
 ```
-tdrs/    decision records (architecture, local dev stack)
-db/      schema.sql — applied by `task bootstrap`, later by migration tooling
-data/    generated: dev.db + WAL/SHM companions (git-ignored)
+tdrs/           decision records (architecture, local dev stack, migrations)
+internal/db/     shared SQLite connection contract: DSN pragmas + Migrate(), one
+                 package for every process that touches the DB
+internal/db/
+  migrations/    numbered .sql migrations applied by goose at service open
+cmd/migrate/    stand-in migrator for the Taskfile until the API exists
+data/           generated: dev.db + WAL/SHM companions (git-ignored)
 ```
 
 ## Further reading
