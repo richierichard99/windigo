@@ -16,6 +16,7 @@ and TUI do not yet.
 | [Task](https://taskfile.dev) | orchestrates every dev operation | `brew install go-task` |
 | `sqlite3` | DB inspection (`task db`; ships with macOS) | — |
 | [Go](https://go.dev) 1.26+ | the db package, migrations, and later the scraper/API | `brew install go` |
+| [golangci-lint](https://golangci-lint.run) | `task lint` / `task fmt` | `task tools` (pins v2.15.0) |
 
 ## Quickstart
 
@@ -23,6 +24,9 @@ and TUI do not yet.
 go test ./...     # run the Go tests
 task bootstrap    # fresh data/dev.db, built by running the embedded migrations (WAL via the shared DSN)
 task migrate      # apply pending migrations to the dev DB in place
+task tools        # install the pinned linter (golangci-lint v2.15.0; never touches go.mod)
+task lint         # golangci-lint (standard linter set + gofmt/goimports in verify mode)
+task fmt          # auto-fix Go formatting (gofmt + goimports)
 task db           # open a sqlite3 shell on the dev DB
 task clean        # wipe the dev DB
 ```

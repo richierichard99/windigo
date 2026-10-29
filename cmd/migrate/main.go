@@ -19,7 +19,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("open %s: %v", *path, err)
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 
 	if err := db.Migrate(context.Background(), d); err != nil {
 		log.Fatalf("migrate %s: %v", *path, err)

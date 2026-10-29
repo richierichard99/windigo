@@ -1,0 +1,13 @@
+version: "2"
+
+# linters: the "standard" default set (errcheck, govet, ineffassign,
+# staticcheck, unused). Expand deliberately once the scraper/API code exists.
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - windigo
