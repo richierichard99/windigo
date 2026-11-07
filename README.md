@@ -45,7 +45,90 @@ internal/db/     shared SQLite connection contract: DSN pragmas + Migrate(), one
 internal/db/
   migrations/    numbered .sql migrations applied by goose at service open
 cmd/migrate/    stand-in migrator for the Taskfile until the API exists
+bin/            generated: linux/arm64 crossbuild output (git-ignored, tdrs/04)
 data/           generated: dev.db + WAL/SHM companions (git-ignored)
+```
+
+## Raspberry Pi deploy (smoke test)
+
+`task crossbuild` + `task pi-copy` exist ahead of the scraper/API to smoke-test
+the shared migration path on the Zero 2 W ([tdrs/04](tdrs/04_pi_deploy.md)). The
+artifact is a statically linked linux/arm64 Go binary; `pi-copy` is a copy, not
+a deploy — no restarts, no stagger ([tdrs/03 §3](tdrs/03_migrations.md)).
+
+### What the Pi needs
+
+The on-device layout is one directory per user, no `sudo` required beyond apt:
+
+```
+~/windigo/bin/       migrate (later: scraper, api)
+~/windigo/data/      windigo.db + WAL/SHM companions
+```
+
+| Requirement | Why | Install / check |
+|---|---|---|
+| 64-bit Raspberry Pi OS | `GOARCH=arm64` binaries fail to exec on a 32-bit image — `exec format error`, not something subtle | `uname -m` must print `aarch64`; check on first run |
+| nothing for the binaries | `modernc.org/sqlite` compiles the SQLite engine into the binary (CGO off); the only runtime dep is the glibc the 64-bit OS already ships | — |
+| `sqlite3` CLI (optional, expected) | on-device DB inspection; without it a smoke test is only verifiable through Go code | `sudo apt install sqlite3` |
+
+Note the device DB file is named `windigo.db`, never `dev.db` — prod re-creates
+nothing, and the name should not advertise a destructive-rebuild path.
+
+### SSH setup
+
+`pi-copy` addresses the Pi through `PI_HOST`, which should be an ssh-config
+alias, not `user@ip` — the IP changes with DHCP, the alias doesn't. The
+Taskfile reads it from a git-ignored `.env` file via its `dotenv` directive:
+
+```sh
+echo 'PI_HOST=zero2home' > .env
+```
+
+Generate a key if needed, put the Pi in `~/.ssh/config`, install the key, and
+confirm the 64-bit OS:
+
+```sh
+ssh-keygen -t ed25519          # skip if you already have a key
+ssh-copy-id zero2home          # asks for the Pi's password once
+ssh zero2home 'uname -m'       # expect: aarch64
+```
+
+```ssh-config
+# ~/.ssh/config
+Host zero2home
+    HostName 192.168.1.x       # current DHCP address; the alias absorbs future changes
+    User pi
+```
+
+### Commands
+
+```sh
+task crossbuild    # statically linked linux/arm64 binaries into bin/
+task pi-copy       # scp bin/* to $PI_HOST:~/windigo/bin/ (PI_HOST from .env)
+```
+
+### Smoke test
+
+On the device always pass `-db data/windigo.db` when running `migrate` — the
+binary's default is the dev path `data/dev.db`, and a device DB named `dev.db`
+is exactly what tdrs/04 forbids. Nothing on the device uses the default, so
+that mistake fails only the first time you check the file name.
+
+```sh
+task crossbuild && task pi-copy
+ssh "$PI_HOST" 'cd ~/windigo && ./bin/migrate -db data/windigo.db'
+ssh "$PI_HOST" 'cd ~/windigo && sqlite3 data/windigo.db ".schema" && \
+  sqlite3 data/windigo.db "PRAGMA journal_mode" && \
+  sqlite3 data/windigo.db "SELECT * FROM goose_db_version"'
+```
+
+Assert: `stations` exists, `observations` deliberately absent, `journal_mode` →
+`wal`, goose's version table at 1. Between runs, reset honestly — the data dir
+may outlive the smoke test with forgotten state; never assume it started
+absent:
+
+```sh
+ssh "$PI_HOST" 'rm -f ~/windigo/data/windigo.db{,-wal,-shm}'
 ```
 
 ## Further reading
@@ -54,6 +137,10 @@ data/           generated: dev.db + WAL/SHM companions (git-ignored)
   math, the schema, operating risks (SD card endurance, bot protection, feed staleness)
 - [tdrs/02_local_dev.md](tdrs/02_local_dev.md) — why everything runs locally (no
   Docker in the daily loop) and how Task replaces the compose-file guarantee
+- [tdrs/03_migrations.md](tdrs/03_migrations.md) — goose at API startup, one
+  migrator, additive-only prod schema, the deploy stagger
+- [tdrs/04_pi_deploy.md](tdrs/04_pi_deploy.md) — crossbuild + pi-copy, the
+  on-device layout, what the Pi needs installed
 
-Scrape/API/TUI `task` targets (`dev`, `test`, `mock`, `seed`, `crossbuild`) will be
+Scrape/API/TUI `task` targets (`dev`, `test`, `mock`, `seed`) will be
 added here as the corresponding code appears.

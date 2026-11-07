@@ -1,5 +1,7 @@
 version: '3'
 
+dotenv: ['.env']
+
 vars:
   DB: data/dev.db
   GOLINT:
@@ -19,6 +21,28 @@ tasks:
     desc: Run embedded migrations against the dev database in place (iterate on schema during dev)
     cmds:
       - go run ./cmd/migrate
+
+  crossbuild:
+    desc: Build statically linked linux/arm64 binaries into bin/ (smoke build ahead of every deploy; tdrs/04 §1)
+    cmds:
+      - GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/ ./cmd/...
+    sources:
+      - '**/*.go'
+      - go.mod
+      - go.sum
+    generates:
+      - bin/*
+
+  pi-copy:
+    desc: 'scp bin/* to $PI_HOST:~/windigo/bin/ — PI_HOST comes from .env (git-ignored); use an ssh-config alias (e.g. zero2home), not user@ip: DHCP changes the IP, the alias survives'
+    cmds:
+      - ssh "$PI_HOST" 'mkdir -p ~/windigo/bin ~/windigo/data'
+      - scp bin/* "$PI_HOST:~/windigo/bin/"
+    preconditions:
+      - sh: test -n "$PI_HOST"
+        msg: 'PI_HOST unset — put `PI_HOST=zero2home` (your ssh-config alias) in .env; a raw user@ip goes stale when DHCP reassigns'
+      - sh: test -n "$(ls bin 2>/dev/null)"
+        msg: 'nothing to copy — run `task crossbuild` first'
 
   clean:
     desc: Remove the dev database and WAL/SHM companions

@@ -1,6 +1,6 @@
 ---
 name: Windigo Workflow
-description: How development works in the windigo repo — TDR-first decisions, Taskfile as the single entrypoint, agent-run verification, agent never stages or commits. Use for any windigo work.
+description: How development works in the windigo repo — TDR-first decisions, Taskfile as the single entrypoint, agent-run verification (local machine only, the Pi is prod), agent never stages or commits. Use for any windigo work.
 ---
 
 # Windigo Workflow
@@ -42,6 +42,12 @@ proposing anything. Those records are the contract this skill describes.
   anything discovered that a TDR didn't anticipate.
 - Small increments. Present one reviewable unit at a time rather than dumping
   an entire component.
+- Scope: this machine only. Never ssh, scp, or otherwise connect to `$PI_HOST`
+  — the Pi is prod, and everything that runs on it (smoke test included) is
+  the user's to execute, per instance. The agent doesn't touch the device,
+  not even read-only checks like `ssh ... ls`, unless the user asks in that
+  moment. What the agent may do locally: `task crossbuild`,
+  `task --dry pi-copy` (preconditions without traffic), and static checks.
 
 ## 4. Git protocol: make the diff, never stage, never commit
 
@@ -80,4 +86,6 @@ proposing anything. Those records are the contract this skill describes.
 
 - `tdrs/01_architecture.md` — components, capacity, schema, real risks
 - `tdrs/02_local_dev.md` — why everything is local, Taskfile targets sketch
+- `tdrs/03_migrations.md` — one migrator, at API open; deploy stagger
+- `tdrs/04_pi_deploy.md` — crossbuild/pi-copy, device layout, prod rules
 - `README.md` — quickstart + layout

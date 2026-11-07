@@ -4,8 +4,14 @@ data/
 *.db-shm
 *.db-wal
 
+# Machine-specific deploy config (PI_HOST etc.) — never committed
+.env
+
 # Go
 *.test
+
+# crossbuild output — linux/arm64 binaries for the Pi, never committed (tdrs/04 §1)
+bin/
 
 # macOS
 .DS_Store
