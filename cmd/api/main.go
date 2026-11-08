@@ -88,7 +88,9 @@ func wire(dbPath string) (http.Handler, func() error, error) {
 	}
 
 	mux := http.NewServeMux()
-	health.Routes(mux)
+	// One wiring line per readiness dependency — the scraper staleness
+	// pinger later is another line here, Required: false.
+	health.Routes(mux, health.Dependency{Name: "db", Pinger: d, Required: true})
 
 	return mux, d.Close, nil
 }

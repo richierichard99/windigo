@@ -7,7 +7,7 @@ but developed and inspectable entirely on a local machine.
 
 **Status: early.** Decision records in [`tdrs/`](tdrs/), the database
 connection/migration package in [`internal/db/`](internal/db/), the API server
-(liveness probe so far) in [`cmd/api/`](cmd/api/), and dev tooling exist;
+(health probes so far) in [`cmd/api/`](cmd/api/), and dev tooling exist;
 scraper and TUI do not yet.
 
 ## Prerequisites
@@ -37,6 +37,7 @@ Check the server once it is up:
 
 ```sh
 curl -i localhost:8080/v1/health/live   # expect: HTTP/1.1 204 No Content, empty body
+curl -i localhost:8080/v1/health/ready  # expect: HTTP/1.1 200, {"db":{"status":"ok","required":true}}
 ```
 
 `bootstrap` is destructively idempotent — running it again always rebuilds the
@@ -57,8 +58,10 @@ cmd/api/        API composition root: flags → open → migrate → routes →
                 the prod migrator
 internal/httputil/  the only shared HTTP code: JSON encoding, bounded request
                     decoding, the {"error": "..."} envelope
-internal/health/    health route group owning its own routes; today just the
-                    liveness probe (GET /v1/health/live → 204, no body)
+internal/health/    health route group owning its own routes: liveness
+                    (GET /v1/health/live → 204, no body) and readiness
+                    (GET /v1/health/ready → 200 alive/503 required dep down,
+                    body names each dependency's status)
 cmd/migrate/    dev Taskfile migrator; the API also migrates at open
 bin/            generated: linux/arm64 crossbuild output (git-ignored, tdrs/04)
 data/           generated: dev.db + WAL/SHM companions (git-ignored)

@@ -23,7 +23,7 @@ tasks:
       - go run ./cmd/migrate
 
   api:
-    desc: Run the API server against the dev database (:8080; migrates at open, liveness probe on GET /v1/health/live)
+    desc: Run the API server against the dev database (:8080; migrates at open, probes on GET /v1/health/live and /v1/health/ready)
     cmds:
       - go run ./cmd/api
 

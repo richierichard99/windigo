@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -57,6 +58,32 @@ func TestWireRoutes(t *testing.T) {
 				t.Fatalf("body not empty: %q", body)
 			}
 		})
+	}
+}
+
+// TestWireReady probes ready end-to-end on real sqlite: the wired db
+// dependency (Required: true) pings the open connection and reports ok.
+func TestWireReady(t *testing.T) {
+	handler, closeDB := wireTemp(t)
+	defer func() { _ = closeDB() }()
+
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, httptest.NewRequest("GET", "/v1/health/ready", nil))
+
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (live db)", res.Code)
+	}
+	var got map[string]struct {
+		Status   string `json:"status"`
+		Required bool   `json:"required"`
+		Error    string `json:"error"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode ready body: %v", err)
+	}
+	db, ok := got["db"]
+	if !ok || db.Status != "ok" || !db.Required || db.Error != "" {
+		t.Errorf("body = %+v, want db {status: ok, required: true, no error}", got)
 	}
 }
 

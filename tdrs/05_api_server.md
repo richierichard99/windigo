@@ -41,7 +41,7 @@ Route surface (patterns as ServeMux takes them):
 | `POST /v1/observations` | append one observation | scraper's write path — `201`, idempotent under retry (§4) |
 | `GET /v1/observations` | filtered query | params in §4 — no list-all, no edit/delete |
 | `GET /v1/health/live` | liveness | checks nothing |
-| `GET /v1/health/ready` | readiness | DB ping; `503` naming the failure |
+| `GET /v1/health/ready` | readiness | pings the wired dependencies; `503` iff a required one is down (§4 payload) |
 
 One self-contained module per group; `cmd/api` is a thin composition root:
 
@@ -49,7 +49,7 @@ One self-contained module per group; `cmd/api` is a thin composition root:
 cmd/api/               flags (-db, -addr), open db, migrate, mount, serve
 internal/stations/     handlers + Station + Store interface + sqlite store
 internal/observations/ handlers + Observation + Store interface ( Create, Query ) + sqlite store
-internal/health/       live/ready handlers + Pinger interface ( Ping(ctx) error )
+internal/health/       live/ready handlers + Pinger interface ( PingContext(ctx) error )
 internal/httputil/     the only shared HTTP code: WriteJSON / DecodeJSON / WriteError (~30 lines)
 internal/db/           unchanged: shared DSN + Migrate (tdrs/03)
 ```
@@ -59,9 +59,13 @@ internal/db/           unchanged: shared DSN + Migrate (tdrs/03)
   sqlite stores in the same package — `health.Pinger` needs no wrapper,
   `*sql.DB` already fits. Wiring `internal/db.Open` into the three modules
   is the only place router logic and the database meet.
-- **Health: `live` wires zero pingers; `ready` wires the DB.** Pinged under
-  a short deadline, failures reported individually (`503 {"db": "..."}`).
-  More dependencies (scraper staleness later) are one wiring line each.
+- **Health: `live` wires zero pingers; `ready` wires the DB.** Each ping is
+  bounded by its own 2s deadline — independent timeouts, not a shared
+  budget. The interface's method is `PingContext` so `*sql.DB` fits
+  structurally, no adapter. Failures land in §4's per-dependency payload;
+  `503` exactly when a *required* dependency is down — an optional one
+  down (scraper staleness later) is degraded but still `200`.
+  More dependencies are one wiring line each.
 - **`cmd/api` takes over the prod migrator role** (tdrs/03 §1): migrate at
   open, before bind; failure exits nonzero. `cmd/migrate` stays as the
   Taskfile's bootstrap/migrate runner.
@@ -120,8 +124,20 @@ usual order, and cheaper.
   epochs; no RFC3339 ambiguity.
 - **Errors:** `{"error": "message"}`; `400` malformed body/params, `404`
   missing id, `405` from ServeMux, `500` otherwise (logged in full, returned
-  without internals). `ready`'s `503` diverges: per-dependency map — a
-  health payload diagnoses, it doesn't apologize.
+  without internals). `ready` diverges: no apology envelope — each
+  dependency gets one entry keyed by its name, carrying the wiring's
+  criticality and the ping error verbatim, because a health payload
+  diagnoses, it doesn't apologize:
+
+  ```jsonc
+  { "db": { "status": "ok" | "unavailable", "required": true|false, "error"?: "..." } }
+  ```
+
+  `503` iff any `required: true` entry is `unavailable`; an optional dep
+  down (future scraper staleness) stays `200` — degraded, not dead — with
+  the failure visible in the body for whoever is watching. `required`
+  reflects the wiring, not the request, so a consumer never guesses which
+  failure means what.
 - **Sentinels:** each module exports `ErrNotFound` (`errors.Is` in the
   handler → 404), so stores have no status knowledge. Validation is the
   handler's `400`, not the store's.
@@ -199,3 +215,13 @@ only process allowed to touch the database: the scraper posts observations
 (`POST /v1/observations`) and never opens sqlite. Activates tdrs/03 §1's
 'one migrator: the API' as `cmd/api`; `cmd/migrate` remains the Taskfile's
 runner for bootstrap/migrate."*
+
+*Update 2026-11-08: `GET /v1/health/ready` lands with the Pinger wiring.
+The payload becomes per-dependency objects — `{"<name>": {"status":
+"ok"|"unavailable", "required": bool, "error"?: string}}`, keyed by dep
+name (`encoding/json` sorts map keys, so it is stable across polls) —
+replacing the flat `503 {"db": "..."}` sketch years of drafting left in
+§1/§4, and the code is `503` exactly when a *required* dep is down; an
+optional dep down stays `200` (degraded). `Pinger`'s method is
+`PingContext(ctx) error` — `*sql.DB` fits structurally, which `Ping(ctx)`
+never would have.*
