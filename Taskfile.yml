@@ -22,6 +22,11 @@ tasks:
     cmds:
       - go run ./cmd/migrate
 
+  api:
+    desc: Run the API server against the dev database (:8080; migrates at open, liveness probe on GET /v1/health/live)
+    cmds:
+      - go run ./cmd/api
+
   crossbuild:
     desc: Build statically linked linux/arm64 binaries into bin/ (smoke build ahead of every deploy; tdrs/04 §1)
     cmds:
@@ -61,6 +66,11 @@ tasks:
     preconditions:
       - sh: test -x {{.GOLINT}}
         msg: golangci-lint not found — run `task tools` first
+
+  test:
+    desc: Run the Go tests (fastest feedback loop; run before lint)
+    cmds:
+      - go test ./...
 
   fmt:
     desc: Auto-fix Go formatting (gofmt + goimports via golangci-lint)

@@ -10,6 +10,9 @@ data/
 # Go
 *.test
 
+# Task cache — generated whenever a task runs (`.task/status` etc.), never committed
+.task/
+
 # crossbuild output — linux/arm64 binaries for the Pi, never committed (tdrs/04 §1)
 bin/
 

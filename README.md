@@ -5,9 +5,10 @@ wind-focused data in SQLite, serves historic queries over a small read-only API,
 and is viewable from a simple client-side TUI. Targets a Raspberry Pi Zero 2 W,
 but developed and inspectable entirely on a local machine.
 
-**Status: pre-code.** Decision records in [`tdrs/`](tdrs/), the database
-connection/migration package in [`internal/db/`](internal/db/), and dev tooling exist; scraper, API
-and TUI do not yet.
+**Status: early.** Decision records in [`tdrs/`](tdrs/), the database
+connection/migration package in [`internal/db/`](internal/db/), the API server
+(liveness probe so far) in [`cmd/api/`](cmd/api/), and dev tooling exist;
+scraper and TUI do not yet.
 
 ## Prerequisites
 
@@ -15,20 +16,27 @@ and TUI do not yet.
 |---|---|---|
 | [Task](https://taskfile.dev) | orchestrates every dev operation | `brew install go-task` |
 | `sqlite3` | DB inspection (`task db`; ships with macOS) | — |
-| [Go](https://go.dev) 1.26+ | the db package, migrations, and later the scraper/API | `brew install go` |
+| [Go](https://go.dev) 1.26+ | the db package, migrations, and the API (scraper later) | `brew install go` |
 | [golangci-lint](https://golangci-lint.run) | `task lint` / `task fmt` | `task tools` (pins v2.15.0) |
 
 ## Quickstart
 
 ```sh
-go test ./...     # run the Go tests
+task test         # run the Go tests
 task bootstrap    # fresh data/dev.db, built by running the embedded migrations (WAL via the shared DSN)
 task migrate      # apply pending migrations to the dev DB in place
+task api          # run the API server on :8080 (migrates at open; Ctrl-C for graceful shutdown)
 task tools        # install the pinned linter (golangci-lint v2.15.0; never touches go.mod)
 task lint         # golangci-lint (standard linter set + gofmt/goimports in verify mode)
 task fmt          # auto-fix Go formatting (gofmt + goimports)
 task db           # open a sqlite3 shell on the dev DB
 task clean        # wipe the dev DB
+```
+
+Check the server once it is up:
+
+```sh
+curl -i localhost:8080/v1/health/live   # expect: HTTP/1.1 204 No Content, empty body
 ```
 
 `bootstrap` is destructively idempotent — running it again always rebuilds the
@@ -44,7 +52,14 @@ internal/db/     shared SQLite connection contract: DSN pragmas + Migrate(), one
                  package for every process that touches the DB
 internal/db/
   migrations/    numbered .sql migrations applied by goose at service open
-cmd/migrate/    stand-in migrator for the Taskfile until the API exists
+cmd/api/        API composition root: flags → open → migrate → routes →
+                http.Server with graceful shutdown; migration at open makes it
+                the prod migrator
+internal/httputil/  the only shared HTTP code: JSON encoding, bounded request
+                    decoding, the {"error": "..."} envelope
+internal/health/    health route group owning its own routes; today just the
+                    liveness probe (GET /v1/health/live → 204, no body)
+cmd/migrate/    dev Taskfile migrator; the API also migrates at open
 bin/            generated: linux/arm64 crossbuild output (git-ignored, tdrs/04)
 data/           generated: dev.db + WAL/SHM companions (git-ignored)
 ```
@@ -61,7 +76,7 @@ a deploy — no restarts, no stagger ([tdrs/03 §3](tdrs/03_migrations.md)).
 The on-device layout is one directory per user, no `sudo` required beyond apt:
 
 ```
-~/windigo/bin/       migrate (later: scraper, api)
+~/windigo/bin/       migrate, api (later: scraper)
 ~/windigo/data/      windigo.db + WAL/SHM companions
 ```
 
@@ -142,5 +157,5 @@ ssh "$PI_HOST" 'rm -f ~/windigo/data/windigo.db{,-wal,-shm}'
 - [tdrs/04_pi_deploy.md](tdrs/04_pi_deploy.md) — crossbuild + pi-copy, the
   on-device layout, what the Pi needs installed
 
-Scrape/API/TUI `task` targets (`dev`, `test`, `mock`, `seed`) will be
-added here as the corresponding code appears.
+Remaining `task` targets (`dev`, `mock`, `seed`) will be added here as the
+corresponding code appears.
