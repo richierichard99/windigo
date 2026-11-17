@@ -1,11 +1,12 @@
 // Package db is the shared SQLite connection contract: the DSN pragma set and
 // the migration runner live here, in one package, so every process — API,
 // scraper, dev migrator — behaves identically against the shared WAL file
-// (tdrs/03 §4/§6 risk 2: two copies of the connection code drifting).
+// (two copies of the connection code drifting is how process behavior
+// silently splits).
 //
 // Driver is modernc.org/sqlite — pure Go, no CGO — keeping crossbuild
 // a plain `GOOS=linux GOARCH=arm64 go build` with fully static binaries
-// for the Pi (tdrs/03 §1).
+// for the Pi.
 package db
 
 import (
@@ -30,11 +31,11 @@ var migrations embed.FS
 // dsn appends the shared connection contract to a plain file path:
 //
 //   - busy_timeout(5000): two processes share the WAL file, so lock waits
-//     must be configured, not assumed (tdrs/03 §1).
+//     must be configured, not assumed.
 //   - journal_mode(WAL): applied here rather than via a follow-up
 //     `db.Exec("PRAGMA ...")` because journal_mode cannot be issued inside
 //     a transaction and goose wraps each migration in one; the DSN is
-//     applied at connection open, before any transaction (tdrs/03 §4).
+//     applied at connection open, before any transaction.
 //     WAL is persistent — stored in the db header — so one DSN application
 //     is enough for the file's lifetime.
 //
@@ -49,7 +50,7 @@ func Open(path string) (*sql.DB, error) {
 }
 
 // Migrate applies pending embedded migrations (goose in library mode,
-// UpContext at service open, fail fast on error — tdrs/03 §1).
+// UpContext at service open, fail fast on error).
 func Migrate(ctx context.Context, d *sql.DB) error {
 	goose.SetBaseFS(migrations)
 	defer goose.SetBaseFS(nil)

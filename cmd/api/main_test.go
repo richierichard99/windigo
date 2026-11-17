@@ -2,12 +2,26 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// stationJSON mirrors the stations wire shape — snake_case keys, epoch
+// seconds — for decoding responses. Decoding tests the contract rather
+// than trusting struct names.
+type stationJSON struct {
+	ID        int64  `json:"id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	SourceURL string `json:"source_url"`
+	Active    bool   `json:"active"`
+	LastOKAt  *int64 `json:"last_ok_at"`
+}
 
 // wireTemp in wiring uses a throwaway SQLite file in a t.TempDir, so tests get
 // the real open+migrate path, not a mock.
@@ -34,6 +48,8 @@ func TestWireRoutes(t *testing.T) {
 	}{
 		{"live probe is a bare 204", "GET", "/v1/health/live", http.StatusNoContent, true},
 		{"method mismatch", "POST", "/v1/health/live", http.StatusMethodNotAllowed, false},
+		{"stations list on a fresh db", "GET", "/v1/stations", http.StatusOK, false},
+		{"stations method mismatch", "DELETE", "/v1/stations", http.StatusMethodNotAllowed, false},
 		{"unknown path", "GET", "/nope", http.StatusNotFound, false},
 	}
 
@@ -85,6 +101,90 @@ func TestWireReady(t *testing.T) {
 	if !ok || db.Status != "ok" || !db.Required || db.Error != "" {
 		t.Errorf("body = %+v, want db {status: ok, required: true, no error}", got)
 	}
+}
+
+// TestWireStationsRoundTrip walks the stations surface end-to-end on real
+// sqlite: create → read → full-replace edit, plus the failure codes
+// (conflict, missing id, malformed id) — registration mistakes cannot hide
+// behind the module's fake-store tests.
+func TestWireStationsRoundTrip(t *testing.T) {
+	handler, closeDB := wireTemp(t)
+	defer func() { _ = closeDB() }()
+
+	do := func(method, path, body string) *http.Response {
+		t.Helper()
+		res := httptest.NewRecorder()
+		var reqBody io.Reader
+		if body != "" {
+			reqBody = strings.NewReader(body)
+		}
+		handler.ServeHTTP(res, httptest.NewRequest(method, path, reqBody))
+		return res.Result()
+	}
+
+	// POST: created row echoed with its store-assigned id.
+	createdBody := `{"slug": "rcm", "name": "regata club monaco",
+		"source_url": "https://example.com/current", "source_type": "wp_weather_station",
+		"lat": 43.7384, "lon": 7.4246}`
+	res := do("POST", "/v1/stations", createdBody)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("POST status = %d, want 201", res.StatusCode)
+	}
+	var created stationJSON
+	if err := json.NewDecoder(res.Body).Decode(&created); err != nil {
+		t.Fatalf("decode create echo: %v", err)
+	}
+	_ = res.Body.Close()
+	if created.ID == 0 {
+		t.Fatalf("create echo = %+v, want a store-assigned id", created)
+	}
+
+	// GET {id}: the row is there.
+	res = do("GET", fmt.Sprintf("/v1/stations/%d", created.ID), "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", res.StatusCode)
+	}
+	var got stationJSON
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatalf("decode get body: %v", err)
+	}
+	_ = res.Body.Close()
+	if got.Slug != "rcm" || got.Name != "regata club monaco" {
+		t.Errorf("GET body = %+v, want the created row", got)
+	}
+
+	// PUT: full-replace edit keeps the slug and clears what it omits.
+	res = do("PUT", fmt.Sprintf("/v1/stations/%d", created.ID), `{"slug": "rcm", "name": "renamed", "active": true}`)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d, want 200", res.StatusCode)
+	}
+	var replaced stationJSON
+	if err := json.NewDecoder(res.Body).Decode(&replaced); err != nil {
+		t.Fatalf("decode put body: %v", err)
+	}
+	_ = res.Body.Close()
+	if replaced.Name != "renamed" || !replaced.Active || replaced.SourceURL != "" {
+		t.Errorf("PUT body = %+v, want renamed/active with omitted fields cleared", replaced)
+	}
+
+	// Slug conflict: the schema's UNIQUE surfaces as 400.
+	res = do("POST", "/v1/stations", `{"slug": "rcm"}`)
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("duplicate POST status = %d, want 400", res.StatusCode)
+	}
+	_ = res.Body.Close()
+
+	// Missing and malformed ids.
+	res = do("GET", "/v1/stations/4242", "")
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing GET status = %d, want 404", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	res = do("GET", "/v1/stations/abc", "")
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("malformed GET status = %d, want 400", res.StatusCode)
+	}
+	_ = res.Body.Close()
 }
 
 func TestWireMigratesIdempotently(t *testing.T) {

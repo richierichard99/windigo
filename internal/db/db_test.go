@@ -83,7 +83,7 @@ func TestStationsSchema(t *testing.T) {
 		`SELECT sql FROM sqlite_master WHERE type='table' AND name='stations'`).Scan(&schema); err != nil {
 		t.Fatalf("read stations schema: %v", err)
 	}
-	// The DDL must stay verbatim against tdrs/01 §5 — drift here is a
+	// The DDL must stay verbatim — drift here is a
 	// silent schema change, not a migration.
 	for _, frag := range []string{
 		"id INTEGER PRIMARY KEY",

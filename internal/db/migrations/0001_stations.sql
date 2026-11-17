@@ -1,11 +1,9 @@
--- tdrs/01 §5: the stations table, verbatim (multi-station from day one).
--- observations arrives in its own numbered migration (tdrs/03: migrations
--- are just numbered changes, no "init" migration; seed data belongs to
--- `task seed`, tdrs/02).
+-- The stations table, verbatim (multi-station from day one). Observations
+-- arrives in its own numbered migration — migrations are just numbered
+-- changes, no "init" migration; seed data belongs to `task seed`.
 --
--- One annotated file per migration:
--- goose v3 couples up and down inside the file, not via separate
--- .up.sql/.down.sql files. Naming delta against tdrs/03 §1.
+-- One annotated file per migration: goose v3 couples up and down inside
+-- the file, not via separate .up.sql/.down.sql files.
 
 -- +goose Up
 CREATE TABLE stations (
@@ -20,6 +18,5 @@ CREATE TABLE stations (
 );
 
 -- +goose Down
--- Real down per tdrs/03 §1: a plain drop is the one thing SQLite can
--- honestly reverse.
+-- A plain drop is the one thing SQLite can honestly reverse.
 DROP TABLE stations;

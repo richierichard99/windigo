@@ -69,6 +69,14 @@ proposing anything. Those records are the contract this skill describes.
 
 ## 6. Standing constraints
 
+- No TDR references in code, ever. Decision records live in `tdrs/` and are
+  the contract; code and comments must stand on their own — never cite
+  `tdrs/NN §X` (or any other pointer to a record) in `.go`, `.sql`, Taskfile,
+  scripts, or comments of any kind. If a comment needs the reasoning, state
+  the reasoning inline instead of pointing at a document. This applies even
+  when a TDR phrase reads like documentation; the user hates these
+  references in code, and stripping them after the fact is wasted review
+  effort. (Markdown docs like README may still link records.)
 - Go for the scraper and API; SQLite as a plain file in WAL mode; no Docker in
   the daily loop (container = opt-in profile later, never hosting the DB).
 - Schema: composite PK `(station_id, epoch)`, multi-station from day one.

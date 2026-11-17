@@ -1,6 +1,6 @@
 // Temporary stand-in migrator for the Taskfile: applies the embedded schema
 // migrations to a SQLite file. Once the API exists it takes over migration at
-// open (tdrs/03 §1: one migrator — the API), and this command goes away.
+// open — one migrator, the API — and this command goes away.
 package main
 
 import (

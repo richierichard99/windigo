@@ -7,8 +7,8 @@ but developed and inspectable entirely on a local machine.
 
 **Status: early.** Decision records in [`tdrs/`](tdrs/), the database
 connection/migration package in [`internal/db/`](internal/db/), the API server
-(health probes so far) in [`cmd/api/`](cmd/api/), and dev tooling exist;
-scraper and TUI do not yet.
+(health probes and the stations routes so far) in [`cmd/api/`](cmd/api/), and
+dev tooling exist; scraper and TUI do not yet.
 
 ## Prerequisites
 
@@ -62,6 +62,9 @@ internal/health/    health route group owning its own routes: liveness
                     (GET /v1/health/live → 204, no body) and readiness
                     (GET /v1/health/ready → 200 alive/503 required dep down,
                     body names each dependency's status)
+internal/stations/  stations route group: module-owned Store interface +
+                    handlers (list/create/get/edit) + the sqlite store;
+                    handlers never touch *sql.DB
 cmd/migrate/    dev Taskfile migrator; the API also migrates at open
 deploy/systemd/ systemd user units (windigo-api.service; scraper later),
                 installed onto the device by `task pi:install`

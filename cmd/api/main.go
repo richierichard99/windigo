@@ -19,6 +19,7 @@ import (
 
 	"windigo/internal/db"
 	"windigo/internal/health"
+	"windigo/internal/stations"
 )
 
 func main() {
@@ -91,6 +92,11 @@ func wire(dbPath string) (http.Handler, func() error, error) {
 	// One wiring line per readiness dependency — the scraper staleness
 	// pinger later is another line here, Required: false.
 	health.Routes(mux, health.Dependency{Name: "db", Pinger: d, Required: true})
+
+	// Route groups own their own routes; wiring is the one place the
+	// opened database meets router logic — the store wraps
+	// the handle, the handlers see only the interface.
+	stations.Routes(mux, stations.NewSQLite(d))
 
 	return mux, d.Close, nil
 }
