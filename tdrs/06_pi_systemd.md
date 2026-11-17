@@ -106,6 +106,14 @@ Deploy is the target the earlier records sketched — tdrs/03 §5 called it
 `task deploy`; the `pi-` prefix keeps the on-device family (`pi-copy`,
 `pi-install`, `pi-deploy`) greppable, and that is the only deviation:
 
+> **Update (2026-11-17, pre-implementation):** the family ships as `pi:copy`,
+> `pi:install`, `pi:deploy` — a `pi:` colon prefix instead of `pi-`, same
+> greppability, and the colon reads as a namespace rather than a hyphenated
+> compound. tdrs/04's `pi-copy` mentions refer to this target under its old
+> name. The linger line runs `ssh -t` — hit on the first real run: sudo over a
+> non-interactive ssh has no tty to read the password from. The target
+> definitions below are otherwise as written.
+
 ```yaml
 pi-deploy: # new binaries onto the device, restarted in the tdrs/03 order
   cmds:

@@ -1,0 +1,12 @@
+[Unit]
+Description=windigo API
+# no network deps: binds a local port, owns a local file
+
+[Service]
+WorkingDirectory=%h/windigo
+ExecStart=%h/windigo/bin/api -db data/windigo.db
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

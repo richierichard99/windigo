@@ -63,16 +63,20 @@ internal/health/    health route group owning its own routes: liveness
                     (GET /v1/health/ready → 200 alive/503 required dep down,
                     body names each dependency's status)
 cmd/migrate/    dev Taskfile migrator; the API also migrates at open
+deploy/systemd/ systemd user units (windigo-api.service; scraper later),
+                installed onto the device by `task pi:install`
 bin/            generated: linux/arm64 crossbuild output (git-ignored, tdrs/04)
 data/           generated: dev.db + WAL/SHM companions (git-ignored)
 ```
 
-## Raspberry Pi deploy (smoke test)
+## Raspberry Pi deploy
 
-`task crossbuild` + `task pi-copy` exist ahead of the scraper/API to smoke-test
-the shared migration path on the Zero 2 W ([tdrs/04](tdrs/04_pi_deploy.md)). The
-artifact is a statically linked linux/arm64 Go binary; `pi-copy` is a copy, not
+`task crossbuild` + `task pi:copy` exist ahead of the scraper/API to prove the
+shared migration path works on the Zero 2 W ([tdrs/04](tdrs/04_pi_deploy.md)). The
+artifact is a statically linked linux/arm64 Go binary; `pi:copy` is a copy, not
 a deploy — no restarts, no stagger ([tdrs/03 §3](tdrs/03_migrations.md)).
+Supervision, boot persistence, and the one-command deploy (`task pi:deploy`)
+are systemd user units ([tdrs/06](tdrs/06_pi_systemd.md)).
 
 ### What the Pi needs
 
@@ -87,14 +91,14 @@ The on-device layout is one directory per user, no `sudo` required beyond apt:
 |---|---|---|
 | 64-bit Raspberry Pi OS | `GOARCH=arm64` binaries fail to exec on a 32-bit image — `exec format error`, not something subtle | `uname -m` must print `aarch64`; check on first run |
 | nothing for the binaries | `modernc.org/sqlite` compiles the SQLite engine into the binary (CGO off); the only runtime dep is the glibc the 64-bit OS already ships | — |
-| `sqlite3` CLI (optional, expected) | on-device DB inspection; without it a smoke test is only verifiable through Go code | `sudo apt install sqlite3` |
+| `sqlite3` CLI (optional, expected) | manual on-device DB inspection; without it the DB is only inspectable through Go code | `sudo apt install sqlite3` |
 
 Note the device DB file is named `windigo.db`, never `dev.db` — prod re-creates
 nothing, and the name should not advertise a destructive-rebuild path.
 
 ### SSH setup
 
-`pi-copy` addresses the Pi through `PI_HOST`, which should be an ssh-config
+`pi:copy` addresses the Pi through `PI_HOST`, which should be an ssh-config
 alias, not `user@ip` — the IP changes with DHCP, the alias doesn't. The
 Taskfile reads it from a git-ignored `.env` file via its `dotenv` directive:
 
@@ -114,40 +118,77 @@ ssh zero2home 'uname -m'       # expect: aarch64
 ```ssh-config
 # ~/.ssh/config
 Host zero2home
-    HostName 192.168.1.x       # current DHCP address; the alias absorbs future changes
+    HostName zero2home.local   # mDNS name: stable across DHCP changes, so the alias is doubly safe
     User pi
 ```
+
+(The Pi broadcasts its `zero2home.local` mDNS name on the LAN; if it doesn't
+resolve, `sudo apt install avahi-daemon` on the Pi makes sure it does.)
 
 ### Commands
 
 ```sh
 task crossbuild    # statically linked linux/arm64 binaries into bin/
-task pi-copy       # scp bin/* to $PI_HOST:~/windigo/bin/ (PI_HOST from .env)
+task pi:copy       # scp bin/* to $PI_HOST:~/windigo/bin/ (PI_HOST from .env)
 ```
 
-### Smoke test
+### systemd (user units)
 
-On the device always pass `-db data/windigo.db` when running `migrate` — the
-binary's default is the dev path `data/dev.db`, and a device DB named `dev.db`
-is exactly what tdrs/04 forbids. Nothing on the device uses the default, so
-that mistake fails only the first time you check the file name.
+Each long-running binary gets one systemd *user* unit, checked into
+`deploy/systemd/` ([tdrs/06](tdrs/06_pi_systemd.md)). User units keep the
+no-sudo layout intact: unit files are user files, `systemctl --user restart`
+needs no sudo. The one-time cost is the linger grant — sudo once, at install,
+same class as `apt install sqlite3` — which is also what makes the user manager
+(and therefore the unit) start at boot.
 
 ```sh
-task crossbuild && task pi-copy
-ssh "$PI_HOST" 'cd ~/windigo && ./bin/migrate -db data/windigo.db'
-ssh "$PI_HOST" 'cd ~/windigo && sqlite3 data/windigo.db ".schema" && \
-  sqlite3 data/windigo.db "PRAGMA journal_mode" && \
-  sqlite3 data/windigo.db "SELECT * FROM goose_db_version"'
+task pi:install    # one-time: copy units to ~/.config/systemd/user/, enable
+                   # --now, sudo loginctl enable-linger; also the path for
+                   # updating changed unit files (reload, but no restart)
+task pi:deploy     # every deploy: crossbuild + pi:copy + restart, in that order
 ```
 
-Assert: `stations` exists, `observations` deliberately absent, `journal_mode` →
-`wal`, goose's version table at 1. Between runs, reset honestly — the data dir
-may outlive the smoke test with forgotten state; never assume it started
-absent:
+`pi:install`'s linger line runs `ssh -t` so the sudo password prompt reaches
+your terminal — without a tty, sudo can't read the password and the command
+fails. Idempotent, so a failed run just re-runs.
+
+`pi:deploy` reads top-to-bottom in deploy order — the stagger is the command
+list, not unit machinery. It does not migrate: the API migrates at open, and
+the restart is what triggers it. A migration failure exits nonzero and systemd
+retries after 10s until fixed — loud in the journal, safe by construction.
+
+Reading the service's logs (all `--user`; user-unit logs hide without it):
 
 ```sh
-ssh "$PI_HOST" 'rm -f ~/windigo/data/windigo.db{,-wal,-shm}'
+ssh "$PI_HOST" 'journalctl --user -u windigo-api -f'    # tail: follow live
+ssh "$PI_HOST" 'journalctl --user -u windigo-api -n 50' # last 50 lines
+ssh "$PI_HOST" 'systemctl --user status windigo-api'    # state + last lines
 ```
+
+Check linger survived (the unit works right after install but silently misses
+boot if linger is forgotten):
+
+```sh
+ssh "$PI_HOST" 'loginctl show-user "$USER" -p Linger'   # expect: Linger=yes
+```
+
+### Health checks from your machine
+
+The API binds `:8080` on all interfaces (the `-addr` default), so the probes
+are reachable from the LAN without ssh. Curl whatever `HostName` your
+`PI_HOST` ssh alias maps to — with the zero2home setup that is an mDNS name,
+which is already stable across DHCP address changes, so it works as-is:
+
+```sh
+curl -i http://zero2home.local:8080/v1/health/live   # expect: HTTP/1.1 204 No Content
+curl -i http://zero2home.local:8080/v1/health/ready  # expect: 200, {"db":{"status":"ok","required":true}}
+```
+
+(The alias and its HostName live in `~/.ssh/config`, not `.env` — `.env`'s
+`PI_HOST` is read by Task only, so don't reach for it in a plain shell. If
+your alias ever maps to a raw IP instead, curl that; it changes with DHCP.)
+The same bodies the local-dev probes return (`localhost:8080` in the
+quickstart) — the only difference is the Pi's address on the LAN.
 
 ## Further reading
 
@@ -157,8 +198,10 @@ ssh "$PI_HOST" 'rm -f ~/windigo/data/windigo.db{,-wal,-shm}'
   Docker in the daily loop) and how Task replaces the compose-file guarantee
 - [tdrs/03_migrations.md](tdrs/03_migrations.md) — goose at API startup, one
   migrator, additive-only prod schema, the deploy stagger
-- [tdrs/04_pi_deploy.md](tdrs/04_pi_deploy.md) — crossbuild + pi-copy, the
+- [tdrs/04_pi_deploy.md](tdrs/04_pi_deploy.md) — crossbuild + pi:copy, the
   on-device layout, what the Pi needs installed
+- [tdrs/06_pi_systemd.md](tdrs/06_pi_systemd.md) — systemd user units + linger,
+  `pi:install`/`pi:deploy`, journald logs
 
 Remaining `task` targets (`dev`, `mock`, `seed`) will be added here as the
 corresponding code appears.

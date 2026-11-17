@@ -38,16 +38,36 @@ tasks:
     generates:
       - bin/*
 
-  pi-copy:
-    desc: 'scp bin/* to $PI_HOST:~/windigo/bin/ — PI_HOST comes from .env (git-ignored); use an ssh-config alias (e.g. zero2home), not user@ip: DHCP changes the IP, the alias survives'
+  pi:copy:
+    desc: 'scp bin/* to $PI_HOST:~/windigo/bin/ — PI_HOST comes from .env (git-ignored); use an ssh-config alias (e.g. zero2home), not user@ip: DHCP changes the IP, the alias survives. Copies to a dot-named temp then renames into place: a plain in-place scp over a running binary fails with ETXTBSY (tdrs/06 §5.1)'
     cmds:
-      - ssh "$PI_HOST" 'mkdir -p ~/windigo/bin ~/windigo/data'
-      - scp bin/* "$PI_HOST:~/windigo/bin/"
+      - ssh "$PI_HOST" 'mkdir -p ~/windigo/bin ~/windigo/data && rm -rf ~/windigo/bin/.incoming'
+      - scp bin/* "$PI_HOST:~/windigo/bin/.incoming/"
+      - ssh "$PI_HOST" 'mv ~/windigo/bin/.incoming/* ~/windigo/bin/ && rmdir ~/windigo/bin/.incoming'
     preconditions:
       - sh: test -n "$PI_HOST"
         msg: 'PI_HOST unset — put `PI_HOST=zero2home` (your ssh-config alias) in .env; a raw user@ip goes stale when DHCP reassigns'
       - sh: test -n "$(ls bin 2>/dev/null)"
         msg: 'nothing to copy — run `task crossbuild` first'
+
+  pi:install:
+    desc: 'One-time (and idempotent) install of the systemd user units from deploy/systemd/ onto the device, enables the windigo-api unit, grants linger so the user manager runs at boot. Also the path for updating changed unit files: daemon-reload re-reads, but no restart — add `ssh "$PI_HOST" "systemctl --user restart windigo-api"` if the unit change demands it. The linger line is the one sudo it asks for'
+    cmds:
+      - ssh "$PI_HOST" 'mkdir -p ~/.config/systemd/user'
+      - scp deploy/systemd/*.service "$PI_HOST:.config/systemd/user/"
+      - ssh "$PI_HOST" 'systemctl --user daemon-reload && systemctl --user enable --now windigo-api'
+      - ssh -t "$PI_HOST" 'sudo loginctl enable-linger "$USER"'
+    preconditions:
+      - sh: test -n "$PI_HOST"
+        msg: 'PI_HOST unset — put `PI_HOST=zero2home` (your ssh-config alias) in .env; a raw user@ip goes stale when DHCP reassigns'
+
+  pi:deploy:
+    desc: 'New binaries onto the device, restarted in the tdrs/03 order: crossbuild, pi:copy, restart windigo-api — the command list is the stagger, read top to bottom. Does not migrate: the API migrates at open, the restart is what triggers it. Logs after a deploy: ssh "$PI_HOST" ''journalctl --user -u windigo-api -f'''
+    cmds:
+      - task: crossbuild
+      - task: pi:copy
+      - ssh "$PI_HOST" 'systemctl --user restart windigo-api'
+      # scraper, when it exists: its restart line goes here, after the API's
 
   clean:
     desc: Remove the dev database and WAL/SHM companions
