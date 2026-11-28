@@ -209,6 +209,19 @@ ssh "$PI_HOST" 'systemctl --user status windigo-api'                       # sta
 ssh "$PI_HOST" 'journalctl _SYSTEMD_USER_UNIT=windigo-scraper.service -f'  # scraper: fresh appends, back-off lines
 ```
 
+The follow/last-n shapes are wrapped as task targets, so the typing lives in
+the Taskfile:
+
+```sh
+task logs:api             # follow the api's journal lines live (Ctrl-C to stop)
+task logs:api LIMIT=50    # last 50 lines instead of following
+task logs:scraper         # follow the scraper: fresh appends, back-off lines
+task logs:scraper LIMIT=50
+```
+
+(Both read `PI_HOST` from `.env` like the other `pi:*` targets, and fail with
+the same hint when it is unset. No LIMIT means `-f`: a live tail.)
+
 Check linger survived (the unit works right after install but silently misses
 boot if linger is forgotten):
 

@@ -78,6 +78,26 @@ tasks:
       - ssh "$PI_HOST" 'systemctl --user restart windigo-api'
       - ssh "$PI_HOST" 'systemctl --user restart windigo-scraper'
 
+  logs:api:
+    desc: 'Follow windigo-api logs on the device over ssh (journald via the _SYSTEMD_USER_UNIT filter — the shape that works over plain ssh, not --user); optional LIMIT=n (e.g. task logs:api LIMIT=50) shows the last n lines instead of following'
+    cmds:
+      - >-
+        ssh "$PI_HOST" 'journalctl _SYSTEMD_USER_UNIT=windigo-api.service
+        {{if .LIMIT}}-n {{.LIMIT}}{{else}}-f{{end}}'
+    preconditions:
+      - sh: test -n "$PI_HOST"
+        msg: 'PI_HOST unset — put `PI_HOST=zero2home` (your ssh-config alias) in .env; a raw user@ip goes stale when DHCP reassigns'
+
+  logs:scraper:
+    desc: 'Follow windigo-scraper logs on the device over ssh (journald via the _SYSTEMD_USER_UNIT filter); optional LIMIT=n (e.g. task logs:scraper LIMIT=50) shows the last n lines instead of following'
+    cmds:
+      - >-
+        ssh "$PI_HOST" 'journalctl _SYSTEMD_USER_UNIT=windigo-scraper.service
+        {{if .LIMIT}}-n {{.LIMIT}}{{else}}-f{{end}}'
+    preconditions:
+      - sh: test -n "$PI_HOST"
+        msg: 'PI_HOST unset — put `PI_HOST=zero2home` (your ssh-config alias) in .env; a raw user@ip goes stale when DHCP reassigns'
+
   clean:
     desc: Remove the dev database and WAL/SHM companions
     cmds:
