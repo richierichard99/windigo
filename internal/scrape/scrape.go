@@ -77,6 +77,18 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// DefaultConfig returns the prod config with the given base interval —
+// the one knob the flag owns; everything else is a constant.
+func DefaultConfig(baseInterval time.Duration) Config {
+	return Config{
+		BaseInterval: baseInterval,
+		JitterMax:    15 * time.Second,
+		BackoffCap:   30 * time.Minute,
+		BufferCap:    500,
+		StationGap:   2 * time.Second,
+	}
+}
+
 // New wires the engine. Any zero Config field lands on its default:
 // the intervals, the buffer cap, the wall clock, and uniform jitter.
 func New(poster Poster, sources map[string]Source, cfg Config) *Engine {
