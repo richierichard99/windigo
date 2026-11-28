@@ -81,6 +81,18 @@ type errorBody struct {
 	Error string `json:"error"`
 }
 
+// rawBody drains and returns the response body as raw bytes — for asserts
+// on the exact wire bytes (key presence, key absence).
+func rawBody(t *testing.T, res *http.Response) []byte {
+	t.Helper()
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return b
+}
+
 func TestPostCreatesAndEchoes(t *testing.T) {
 	stored := observations.Observation{StationID: 7, Epoch: 100}
 	st := &fakeStore{createOut: stored, createMade: true}
@@ -91,10 +103,18 @@ func TestPostCreatesAndEchoes(t *testing.T) {
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want 201", res.StatusCode)
 	}
+	body := rawBody(t, res)
 	var got observations.Observation
-	decodeBody(t, res, &got)
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode %q: %v", body, err)
+	}
 	if got.StationID != 7 || got.Epoch != 100 {
 		t.Errorf("echo = %+v, want the stored row", got)
+	}
+	// Raw is stored but never on the wire: the response carries only the
+	// parsed fields.
+	if strings.Contains(string(body), `"raw"`) {
+		t.Errorf("echo = %s, want no raw key — parsed fields only", body)
 	}
 
 	// What reached the store carries the body's fields.

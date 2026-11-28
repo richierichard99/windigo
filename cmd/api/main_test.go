@@ -230,7 +230,8 @@ func TestWireObservationsRoundTrip(t *testing.T) {
 
 	const epoch = int64(1700000000)
 
-	// POST: created row echoed, keys matching the body.
+	// POST: created row echoed (parsed fields only — raw is stored, not
+	// returned).
 	res = do("POST", "/v1/observations", fmt.Sprintf(
 		`{"station_id": %d, "epoch": %d, "wind_speed": 12.4, "raw": "payload one"}`, station.ID, epoch))
 	if res.StatusCode != http.StatusCreated {
@@ -257,8 +258,10 @@ func TestWireObservationsRoundTrip(t *testing.T) {
 		t.Fatalf("decode fold echo: %v", err)
 	}
 	_ = res.Body.Close()
-	if folded.WindSpeed == nil || *folded.WindSpeed != 12.4 || folded.Raw == nil || *folded.Raw != "payload one" {
-		t.Errorf("fold echo = %+v, want the stored row", folded)
+	// The raw line is stored but never echoed: responses carry only the
+	// parsed fields, so the decoded Raw pointer stays nil.
+	if folded.WindSpeed == nil || *folded.WindSpeed != 12.4 || folded.Raw != nil {
+		t.Errorf("fold echo = %+v, want the stored row's parsed fields (no raw on the wire)", folded)
 	}
 
 	// A second observation, one minute later.

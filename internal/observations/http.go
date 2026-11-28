@@ -28,7 +28,9 @@ func Routes(mux *http.ServeMux, st Store) {
 // absent key from an explicit zero — a body without station_id is
 // rejected the same as "station_id": 0 (ids and unix epochs are positive;
 // zero is the absence of a value, not a value). Measured fields absent →
-// stored NULL: null is a value here (no reading), not an error.
+// stored NULL: null is a value here (no reading), not an error. Raw is
+// accepted on append and kept in storage, but never echoed — responses
+// carry only the parsed fields (see observationResponse).
 type observationBody struct {
 	StationID *int64   `json:"station_id"`
 	Epoch     *int64   `json:"epoch"`
@@ -55,6 +57,37 @@ func (b observationBody) observation() Observation {
 		Humidity:  b.Humidity,
 		Precip:    b.Precip,
 		Raw:       b.Raw,
+	}
+}
+
+// observationResponse is the response wire shape: the parsed fields
+// only. Raw is stored for bookkeeping — the scraper's preserved feed
+// bytes — but never echoed, so a response body names exactly what the
+// api parsed and nothing it did not.
+type observationResponse struct {
+	StationID int64    `json:"station_id"`
+	Epoch     int64    `json:"epoch"` // unix seconds, never RFC3339
+	WindDir   *float64 `json:"wind_dir"`
+	WindSpeed *float64 `json:"wind_speed"`
+	WindGust  *float64 `json:"wind_gust"`
+	Temp      *float64 `json:"temp"`
+	Pressure  *float64 `json:"pressure"`
+	Humidity  *float64 `json:"humidity"`
+	Precip    *float64 `json:"precip"`
+}
+
+// toResponse drops the stored row's raw line at the wire seam.
+func toResponse(o Observation) observationResponse {
+	return observationResponse{
+		StationID: o.StationID,
+		Epoch:     o.Epoch,
+		WindDir:   o.WindDir,
+		WindSpeed: o.WindSpeed,
+		WindGust:  o.WindGust,
+		Temp:      o.Temp,
+		Pressure:  o.Pressure,
+		Humidity:  o.Humidity,
+		Precip:    o.Precip,
 	}
 }
 
@@ -93,10 +126,10 @@ func create(st Store) http.HandlerFunc {
 			return
 		}
 		if made {
-			httputil.WriteJSON(w, http.StatusCreated, row)
+			httputil.WriteJSON(w, http.StatusCreated, toResponse(row))
 			return
 		}
-		httputil.WriteJSON(w, http.StatusOK, row)
+		httputil.WriteJSON(w, http.StatusOK, toResponse(row))
 	}
 }
 
@@ -161,10 +194,13 @@ func query(st Store) http.HandlerFunc {
 			writeStoreError(w, err)
 			return
 		}
-		if rows == nil {
-			rows = []Observation{} // an empty result is an empty array, not JSON null
+		out := make([]observationResponse, 0, len(rows))
+		for _, o := range rows {
+			out = append(out, toResponse(o))
 		}
-		httputil.WriteJSON(w, http.StatusOK, rows)
+		// An empty result is an empty array, not JSON null — the make
+		// above guarantees the non-nil slice.
+		httputil.WriteJSON(w, http.StatusOK, out)
 	}
 }
 
