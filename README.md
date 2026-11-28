@@ -101,7 +101,7 @@ internal/observations/  observations route group: module-owned Store
                     Query is the epoch-windowed read) + handlers + the sqlite
                     store; history is append-only, no edit/delete routes
 cmd/migrate/    dev Taskfile migrator; the API also migrates at open
-deploy/systemd/ systemd user units (windigo-api.service; scraper later),
+deploy/systemd/ systemd user units (windigo-api.service, windigo-scraper.service),
                 installed onto the device by `task pi:install`
 bin/            generated: linux/arm64 crossbuild output (git-ignored, tdrs/04)
 data/           generated: dev.db + WAL/SHM companions (git-ignored)
@@ -121,7 +121,7 @@ are systemd user units ([tdrs/06](tdrs/06_pi_systemd.md)).
 The on-device layout is one directory per user, no `sudo` required beyond apt:
 
 ```
-~/windigo/bin/       migrate, api (later: scraper)
+~/windigo/bin/       migrate, api, scraper
 ~/windigo/data/      windigo.db + WAL/SHM companions
 ```
 
@@ -181,9 +181,11 @@ same class as `apt install sqlite3` — which is also what makes the user manage
 
 ```sh
 task pi:install    # one-time: copy units to ~/.config/systemd/user/, enable
-                   # --now, sudo loginctl enable-linger; also the path for
-                   # updating changed unit files (reload, but no restart)
-task pi:deploy     # every deploy: crossbuild + pi:copy + restart, in that order
+                   # --now both (windigo-api, windigo-scraper), sudo
+                   # loginctl enable-linger; also the path for updating
+                   # changed unit files (reload, but no restart)
+task pi:deploy     # every deploy: crossbuild + pi:copy + restart api, then
+                   # restart scraper, in that order
 ```
 
 `pi:install`'s linger line runs `ssh -t` so the sudo password prompt reaches
@@ -195,12 +197,16 @@ list, not unit machinery. It does not migrate: the API migrates at open, and
 the restart is what triggers it. A migration failure exits nonzero and systemd
 retries after 10s until fixed — loud in the journal, safe by construction.
 
-Reading the service's logs (all `--user`; user-unit logs hide without it):
+Reading the service's logs (the `_SYSTEMD_USER_UNIT=` filter reads the unit's
+lines straight from the system journal — the shape that works over plain ssh
+on the Pi's systemd, where `--user` looks for per-user journal files that
+this setup never creates):
 
 ```sh
-ssh "$PI_HOST" 'journalctl --user -u windigo-api -f'    # tail: follow live
-ssh "$PI_HOST" 'journalctl --user -u windigo-api -n 50' # last 50 lines
-ssh "$PI_HOST" 'systemctl --user status windigo-api'    # state + last lines
+ssh "$PI_HOST" 'journalctl _SYSTEMD_USER_UNIT=windigo-api.service -f'      # tail: follow live
+ssh "$PI_HOST" 'journalctl _SYSTEMD_USER_UNIT=windigo-api.service -n 50'   # last 50 lines
+ssh "$PI_HOST" 'systemctl --user status windigo-api'                       # state + last lines
+ssh "$PI_HOST" 'journalctl _SYSTEMD_USER_UNIT=windigo-scraper.service -f'  # scraper: fresh appends, back-off lines
 ```
 
 Check linger survived (the unit works right after install but silently misses

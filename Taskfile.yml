@@ -60,23 +60,23 @@ tasks:
         msg: 'nothing to copy — run `task crossbuild` first'
 
   pi:install:
-    desc: 'One-time (and idempotent) install of the systemd user units from deploy/systemd/ onto the device, enables the windigo-api unit, grants linger so the user manager runs at boot. Also the path for updating changed unit files: daemon-reload re-reads, but no restart — add `ssh "$PI_HOST" "systemctl --user restart windigo-api"` if the unit change demands it. The linger line is the one sudo it asks for'
+    desc: 'One-time (and idempotent) install of the systemd user units from deploy/systemd/ onto the device, enables the windigo-api and windigo-scraper units, grants linger so the user manager runs at boot. Also the path for updating changed unit files: daemon-reload re-reads, but no restart — add `ssh "$PI_HOST" "systemctl --user restart windigo-api windigo-scraper"` if the unit change demands it. The linger line is the one sudo it asks for'
     cmds:
       - ssh "$PI_HOST" 'mkdir -p ~/.config/systemd/user'
       - scp deploy/systemd/*.service "$PI_HOST:.config/systemd/user/"
-      - ssh "$PI_HOST" 'systemctl --user daemon-reload && systemctl --user enable --now windigo-api'
+      - ssh "$PI_HOST" 'systemctl --user daemon-reload && systemctl --user enable --now windigo-api windigo-scraper'
       - ssh -t "$PI_HOST" 'sudo loginctl enable-linger "$USER"'
     preconditions:
       - sh: test -n "$PI_HOST"
         msg: 'PI_HOST unset — put `PI_HOST=zero2home` (your ssh-config alias) in .env; a raw user@ip goes stale when DHCP reassigns'
 
   pi:deploy:
-    desc: 'New binaries onto the device, restarted in the tdrs/03 order: crossbuild, pi:copy, restart windigo-api — the command list is the stagger, read top to bottom. Does not migrate: the API migrates at open, the restart is what triggers it. Logs after a deploy: ssh "$PI_HOST" ''journalctl --user -u windigo-api -f'''
+    desc: 'New binaries onto the device, restarted in the tdrs/03 order: crossbuild, pi:copy, restart windigo-api, restart windigo-scraper — the command list is the stagger, read top to bottom. Does not migrate: the API migrates at open, the restart is what triggers it. Logs after a deploy: ssh "$PI_HOST" ''journalctl _SYSTEMD_USER_UNIT=windigo-api.service -f'''
     cmds:
       - task: crossbuild
       - task: pi:copy
       - ssh "$PI_HOST" 'systemctl --user restart windigo-api'
-      # scraper, when it exists: its restart line goes here, after the API's
+      - ssh "$PI_HOST" 'systemctl --user restart windigo-scraper'
 
   clean:
     desc: Remove the dev database and WAL/SHM companions
