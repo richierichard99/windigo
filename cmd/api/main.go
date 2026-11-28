@@ -19,6 +19,7 @@ import (
 
 	"windigo/internal/db"
 	"windigo/internal/health"
+	"windigo/internal/observations"
 	"windigo/internal/stations"
 )
 
@@ -97,6 +98,7 @@ func wire(dbPath string) (http.Handler, func() error, error) {
 	// opened database meets router logic — the store wraps
 	// the handle, the handlers see only the interface.
 	stations.Routes(mux, stations.NewSQLite(d))
+	observations.Routes(mux, observations.NewSQLite(d))
 
 	return mux, d.Close, nil
 }

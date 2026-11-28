@@ -50,6 +50,8 @@ func TestWireRoutes(t *testing.T) {
 		{"method mismatch", "POST", "/v1/health/live", http.StatusMethodNotAllowed, false},
 		{"stations list on a fresh db", "GET", "/v1/stations", http.StatusOK, false},
 		{"stations method mismatch", "DELETE", "/v1/stations", http.StatusMethodNotAllowed, false},
+		{"observations query on a fresh db", "GET", "/v1/observations", http.StatusOK, false},
+		{"observations method mismatch", "DELETE", "/v1/observations", http.StatusMethodNotAllowed, false},
 		{"unknown path", "GET", "/nope", http.StatusNotFound, false},
 	}
 
@@ -75,6 +77,15 @@ func TestWireRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// observationJSON mirrors the observations wire shape — only the fields
+// the asserts need, measured fields as pointers.
+type observationJSON struct {
+	StationID int64    `json:"station_id"`
+	Epoch     int64    `json:"epoch"`
+	WindSpeed *float64 `json:"wind_speed"`
+	Raw       *string  `json:"raw"`
 }
 
 // TestWireReady probes ready end-to-end on real sqlite: the wired db
@@ -181,6 +192,135 @@ func TestWireStationsRoundTrip(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	res = do("GET", "/v1/stations/abc", "")
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("malformed GET status = %d, want 400", res.StatusCode)
+	}
+	_ = res.Body.Close()
+}
+
+// TestWireObservationsRoundTrip walks the observations surface end-to-end
+// on real sqlite: append → lost-ack retry folding to 200 → windowed
+// queries → the failure codes — registration mistakes cannot hide behind
+// the module's fake-store tests.
+func TestWireObservationsRoundTrip(t *testing.T) {
+	handler, closeDB := wireTemp(t)
+	defer func() { _ = closeDB() }()
+
+	do := func(method, path, body string) *http.Response {
+		t.Helper()
+		res := httptest.NewRecorder()
+		var reqBody io.Reader
+		if body != "" {
+			reqBody = strings.NewReader(body)
+		}
+		handler.ServeHTTP(res, httptest.NewRequest(method, path, reqBody))
+		return res.Result()
+	}
+
+	// The observation's station: POST a real one first.
+	res := do("POST", "/v1/stations", `{"slug": "rcm", "name": "regata club monaco"}`)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("station POST status = %d, want 201", res.StatusCode)
+	}
+	var station stationJSON
+	if err := json.NewDecoder(res.Body).Decode(&station); err != nil {
+		t.Fatalf("decode station echo: %v", err)
+	}
+	_ = res.Body.Close()
+
+	const epoch = int64(1700000000)
+
+	// POST: created row echoed, keys matching the body.
+	res = do("POST", "/v1/observations", fmt.Sprintf(
+		`{"station_id": %d, "epoch": %d, "wind_speed": 12.4, "raw": "payload one"}`, station.ID, epoch))
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("POST status = %d, want 201", res.StatusCode)
+	}
+	var created observationJSON
+	if err := json.NewDecoder(res.Body).Decode(&created); err != nil {
+		t.Fatalf("decode create echo: %v", err)
+	}
+	_ = res.Body.Close()
+	if created.StationID != station.ID || created.Epoch != epoch {
+		t.Errorf("create echo = %+v, want station %d epoch %d", created, station.ID, epoch)
+	}
+
+	// Re-POST the identical body: the lost-ack retry folds to 200 and the
+	// stored row comes back — end to end on real sqlite.
+	res = do("POST", "/v1/observations", fmt.Sprintf(
+		`{"station_id": %d, "epoch": %d, "wind_speed": 12.4, "raw": "payload one"}`, station.ID, epoch))
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("retry POST status = %d, want 200", res.StatusCode)
+	}
+	var folded observationJSON
+	if err := json.NewDecoder(res.Body).Decode(&folded); err != nil {
+		t.Fatalf("decode fold echo: %v", err)
+	}
+	_ = res.Body.Close()
+	if folded.WindSpeed == nil || *folded.WindSpeed != 12.4 || folded.Raw == nil || *folded.Raw != "payload one" {
+		t.Errorf("fold echo = %+v, want the stored row", folded)
+	}
+
+	// A second observation, one minute later.
+	if res = do("POST", "/v1/observations", fmt.Sprintf(
+		`{"station_id": %d, "epoch": %d, "wind_speed": 13.1}`, station.ID, epoch+60)); res.StatusCode != http.StatusCreated {
+		t.Fatalf("second POST status = %d, want 201", res.StatusCode)
+	}
+	_ = res.Body.Close()
+
+	// Windowed read: since inclusive, until exclusive — exactly one row.
+	res = do("GET", fmt.Sprintf("/v1/observations?station_id=%d&since=%d&until=%d", station.ID, epoch, epoch+60), "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("windowed GET status = %d, want 200", res.StatusCode)
+	}
+	var window []observationJSON
+	if err := json.NewDecoder(res.Body).Decode(&window); err != nil {
+		t.Fatalf("decode window body: %v", err)
+	}
+	_ = res.Body.Close()
+	if len(window) != 1 || window[0].Epoch != epoch {
+		t.Errorf("window = %+v, want exactly the first observation", window)
+	}
+
+	// Limited read: PK-order-first row.
+	res = do("GET", fmt.Sprintf("/v1/observations?station_id=%d&limit=1", station.ID), "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("limited GET status = %d, want 200", res.StatusCode)
+	}
+	var limited []observationJSON
+	if err := json.NewDecoder(res.Body).Decode(&limited); err != nil {
+		t.Fatalf("decode limited body: %v", err)
+	}
+	_ = res.Body.Close()
+	if len(limited) != 1 || limited[0].Epoch != epoch {
+		t.Errorf("limited = %+v, want the PK-order-first observation", limited)
+	}
+
+	// Unknown station: the store's sentinel surfaces as a 400 naming it.
+	res = do("POST", "/v1/observations", `{"station_id": 4242, "epoch": 100}`)
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown-station POST status = %d, want 400", res.StatusCode)
+	}
+	var errBody struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&errBody); err != nil {
+		t.Fatalf("decode error body: %v", err)
+	}
+	_ = res.Body.Close()
+	if !strings.Contains(errBody.Error, "4242") {
+		t.Errorf("error = %q, want it to name the station id", errBody.Error)
+	}
+
+	// Missing epoch: the handler's 400, the store never sees it.
+	res = do("POST", "/v1/observations", fmt.Sprintf(`{"station_id": %d}`, station.ID))
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing-epoch POST status = %d, want 400", res.StatusCode)
+	}
+	_ = res.Body.Close()
+
+	// Malformed query param: 400.
+	res = do("GET", "/v1/observations?station_id=abc", "")
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("malformed GET status = %d, want 400", res.StatusCode)
 	}
