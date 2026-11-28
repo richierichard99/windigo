@@ -8,8 +8,8 @@ but developed and inspectable entirely on a local machine.
 **Status: early.** Decision records in [`tdrs/`](tdrs/), the database
 connection/migration package in [`internal/db/`](internal/db/), the API server
 (health probes, the stations routes, and the observations append/query
-routes so far) in [`cmd/api/`](cmd/api/), and
-dev tooling exist; scraper and TUI do not yet.
+routes so far) in [`cmd/api/`](cmd/api/), and the scraper in
+[`cmd/scraper/`](cmd/scraper/) exist; the TUI does not yet.
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ dev tooling exist; scraper and TUI do not yet.
 |---|---|---|
 | [Task](https://taskfile.dev) | orchestrates every dev operation | `brew install go-task` |
 | `sqlite3` | DB inspection (`task db`; ships with macOS) | — |
-| [Go](https://go.dev) 1.26+ | the db package, migrations, and the API (scraper later) | `brew install go` |
+| [Go](https://go.dev) 1.26+ | the db package, migrations, the API, and the scraper | `brew install go` |
 | [golangci-lint](https://golangci-lint.run) | `task lint` / `task fmt` | `task tools` (pins v2.15.0) |
 
 ## Quickstart
@@ -27,6 +27,8 @@ task test         # run the Go tests
 task bootstrap    # fresh data/dev.db, built by running the embedded migrations (WAL via the shared DSN)
 task migrate      # apply pending migrations to the dev DB in place
 task api          # run the API server on :8080 (migrates at open; Ctrl-C for graceful shutdown)
+task scraper      # run the scraper against the api on :8080 (needs `task api` in another terminal)
+task dev          # api + scraper together, one terminal — Ctrl-C tears both down
 task tools        # install the pinned linter (golangci-lint v2.15.0; never touches go.mod)
 task lint         # golangci-lint (standard linter set + gofmt/goimports in verify mode)
 task fmt          # auto-fix Go formatting (gofmt + goimports)
@@ -46,6 +48,25 @@ database from `db/migrations`. `migrate` leaves the dev DB alone and only applie
 pending migrations. Nothing under `data/` is ever committed; the DB is
 recreatable from nothing at any time.
 
+The scraper reads its station list from the api — the stations table is its only
+configuration, and it never creates stations itself. A fresh database polls
+nothing, silently: the first station is a one-time human setup (slug, name, and
+coordinates are human knowledge):
+
+```sh
+curl -X POST localhost:8080/v1/stations -d '{
+  "slug": "rcm",
+  "name": "real club mediterraneo",
+  "source_url": "https://realclubmediterraneo.com/wp-json/weather-station/v1/current",
+  "source_type": "wp_weather_station",
+  "lat": 36.707707, "lon": -4.413221
+}'
+```
+
+The next cycle picks it up — no restart, no rebuild. Standing a station down is
+a `PUT` flipping `active`; a station that has never delivered keeps
+`last_ok_at` NULL, which names itself in `GET /v1/stations`.
+
 ## Layout
 
 ```
@@ -57,6 +78,15 @@ internal/db/
 cmd/api/        API composition root: flags → open → migrate → routes →
                 http.Server with graceful shutdown; migration at open makes it
                 the prod migrator
+cmd/scraper/    scraper composition root: flags (-api, -interval) → clients →
+                adapter registry → engine loop; the stations table is its only
+                configuration
+internal/scrape/    the poll engine: Source + Poster interfaces, per-station
+                    state (epoch gate, back-off, pending buffer), and the API
+                    client; network-free by construction, tested on fakes
+internal/wpstation/ the wp_weather_station adapter: the weather-station
+                    plugin's /current payload → canonical observations, feed
+                    element bytes preserved into raw; recorded fixtures
 internal/httputil/  the only shared HTTP code: JSON encoding, bounded request
                     decoding, the {"error": "..."} envelope
 internal/health/    health route group owning its own routes: liveness
@@ -210,6 +240,8 @@ quickstart) — the only difference is the Pi's address on the LAN.
   on-device layout, what the Pi needs installed
 - [tdrs/06_pi_systemd.md](tdrs/06_pi_systemd.md) — systemd user units + linger,
   `pi:install`/`pi:deploy`, journald logs
+- [tdrs/07_scraper.md](tdrs/07_scraper.md) — the scraper: cadence and jitter,
+  the epoch gate, per-station back-off and isolation, the pending buffer
 
-Remaining `task` targets (`dev`, `mock`, `seed`) will be added here as the
+Remaining `task` targets (`mock`, `seed`) will be added here as the
 corresponding code appears.

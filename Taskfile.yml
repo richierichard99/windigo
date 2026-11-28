@@ -27,6 +27,15 @@ tasks:
     cmds:
       - go run ./cmd/api
 
+  scraper:
+    desc: Run the scraper against the local api on :8080 (needs `task api` in another terminal, or use `task dev`)
+    cmds:
+      - go run ./cmd/scraper
+
+  dev:
+    desc: Run the api and the scraper together, one terminal — both under the same task, Ctrl-C tears both down (task waits on both deps)
+    deps: [api, scraper]
+
   crossbuild:
     desc: Build statically linked linux/arm64 binaries into bin/ (smoke build ahead of every deploy; tdrs/04 §1)
     cmds:
