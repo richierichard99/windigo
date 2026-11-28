@@ -38,10 +38,13 @@ var migrations embed.FS
 //     applied at connection open, before any transaction.
 //     WAL is persistent — stored in the db header — so one DSN application
 //     is enough for the file's lifetime.
-//
-// Deliberately absent: foreign_keys pragma, until a TDR covers it.
+//   - foreign_keys(1): the observations table's station reference is
+//     enforced by the engine at insert time, not by hand-rolled checks in
+//     callers. Per-connection like busy_timeout — not persistent like WAL,
+//     which lives in the file header — so it must ride the DSN: every
+//     pooled connection this open produces enforces it, none can forget.
 func dsn(path string) string {
-	return fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", path)
+	return fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", path)
 }
 
 // Open opens a SQLite connection with the shared pragma contract.
