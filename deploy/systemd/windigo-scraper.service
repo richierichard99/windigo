@@ -1,0 +1,15 @@
+[Unit]
+Description=windigo scraper
+# no network ordering: a user-manager unit cannot order against system
+# targets — the name resolves into the user namespace where nothing ever
+# activates it. the engine's own retry/back-off loop is the network wait:
+# a boot-time fetch failure costs one back-off ramp that self-resets.
+
+[Service]
+WorkingDirectory=%h/windigo
+ExecStart=%h/windigo/bin/scraper -api http://127.0.0.1:8080
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
