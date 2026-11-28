@@ -225,3 +225,9 @@ replacing the flat `503 {"db": "..."}` sketch years of drafting left in
 optional dep down stays `200` (degraded). `Pinger`'s method is
 `PingContext(ctx) error` — `*sql.DB` fits structurally, which `Ping(ctx)`
 never would have.*
+
+*"Update 2026-11-28: §4's 'handler-side check' for a FK-violating
+`station_id` is now engine-enforced — the shared DSN gains
+`foreign_keys(1)` when the observations migration lands (tdrs/03's
+connection contract). The store translates the engine's failure into the
+400 naming the station; the wire contract is unchanged."*

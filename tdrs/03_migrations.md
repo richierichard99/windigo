@@ -185,3 +185,21 @@ migration at open."*
 House-style visibility fence only: the compiler restriction makes no
 practical difference to this unpublished single-binary module (§2's
 compact-layout reasoning stands either way)."*
+
+*"Update 2026-11-28: the shared DSN gains `foreign_keys(1)` — the pragma set
+is `busy_timeout(5000)`, `journal_mode(WAL)`, `foreign_keys(1)`. Deferred
+when only stations existed (no reference to enforce); the observations
+table lands the schema's first real FK (`station_id REFERENCES
+stations(id)`), and engine enforcement beats a hand-rolled store-side
+check: the constraint is checked at insert time on every connection the
+shared DSN opens (per-connection like `busy_timeout`, not persistent like
+WAL), so no pooled connection can forget it. Timing is free — no
+observations rows exist in dev or prod yet, so there is no orphan sweep to
+run; after data exists, enabling would require a `PRAGMA foreign_key_check`
+pass first, which is exactly why it lands before the first row. goose is
+unaffected (migrations create tables, never insert rows). The store still
+owns the message: the engine's `FOREIGN KEY constraint failed` is wrapped
+into the module sentinel and surfaces as a 400 naming the station (tdrs/05
+§4's rule holds — the check moved into the engine, the translation stayed
+in the module). The db.go comment marking the pragma as deliberately
+absent retires with this note."*
