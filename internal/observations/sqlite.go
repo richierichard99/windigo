@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // store is the SQLite-backed Store over the shared *sql.DB opened by
@@ -102,7 +103,19 @@ func isStationFK(err error) bool {
 }
 
 func (s store) Create(ctx context.Context, o Observation) (Observation, bool, error) {
-	res, err := s.db.ExecContext(ctx, `
+	// The write side runs in one transaction: a fresh append is the one
+	// event that should advance a station's staleness field, and the same
+	// transaction means a crash cannot lag the field behind the data. A
+	// folded re-post bumps nothing — a frozen feed freezes the field — and
+	// a station that has never delivered keeps the field NULL, which names
+	// it in every station listing.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Observation{}, false, fmt.Errorf("insert observation: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO observations (station_id, epoch, wind_dir, wind_speed, wind_gust,
 			temp, pressure, humidity, precip, raw)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -122,6 +135,16 @@ func (s store) Create(ctx context.Context, o Observation) (Observation, bool, er
 	created, err := res.RowsAffected()
 	if err != nil {
 		return Observation{}, false, fmt.Errorf("insert observation: affected: %w", err)
+	}
+
+	if created == 1 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE stations SET last_ok_at = ? WHERE id = ?`, time.Now().Unix(), o.StationID); err != nil {
+			return Observation{}, false, fmt.Errorf("touch station last_ok_at: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Observation{}, false, fmt.Errorf("insert observation: commit: %w", err)
 	}
 
 	// The fold must return what is already stored, not the posted body —

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"windigo/internal/db"
 	"windigo/internal/observations"
@@ -98,6 +99,87 @@ func TestCreateAndReadBack(t *testing.T) {
 	}
 	if !obsEqual(got, in) {
 		t.Errorf("created row = %+v, want the input %+v (pointees included)", got, in)
+	}
+}
+
+// lastOK reads a station's last_ok_at straight from the table — the
+// column is not part of the observations store's surface, so raw SQL is
+// the honest window on it.
+func lastOK(t *testing.T, raw *sql.DB, stationID int64) *int64 {
+	t.Helper()
+
+	var got *int64
+	if err := raw.QueryRow(`SELECT last_ok_at FROM stations WHERE id = ?`, stationID).
+		Scan(&got); err != nil {
+		t.Fatalf("read last_ok_at for station %d: %v", stationID, err)
+	}
+	return got
+}
+
+// TestCreateFreshAppendAdvancesLastOKAt: the fresh append is the one event
+// that should advance the station's staleness field — a fresh insert
+// stamps it within seconds of now.
+func TestCreateFreshAppendAdvancesLastOKAt(t *testing.T) {
+	ctx := context.Background()
+	s, raw := openTest(t)
+	stationID := mustStation(t, raw, "rcm")
+
+	if before := lastOK(t, raw, stationID); before != nil {
+		t.Fatalf("pre-insert last_ok_at = %v, want NULL", *before)
+	}
+
+	before := time.Now()
+	if _, created, err := s.Create(ctx, obs(stationID, 100, 10, "payload")); err != nil || !created {
+		t.Fatalf("create: created=%v err=%v", created, err)
+	}
+
+	got := lastOK(t, raw, stationID)
+	if got == nil {
+		t.Fatal("post-insert last_ok_at = NULL, want stamped")
+	}
+	if *got < before.Unix() || *got > time.Now().Unix()+2 {
+		t.Errorf("last_ok_at = %d, want within a few seconds of now (%d)", *got, before.Unix())
+	}
+}
+
+// TestCreateFoldedRetryLeavesLastOKAt: a folded re-post bumps nothing —
+// a frozen feed freezes the field.
+func TestCreateFoldedRetryLeavesLastOKAt(t *testing.T) {
+	ctx := context.Background()
+	s, raw := openTest(t)
+	stationID := mustStation(t, raw, "rcm")
+
+	if _, created, err := s.Create(ctx, obs(stationID, 100, 10, "first")); err != nil || !created {
+		t.Fatalf("first create: created=%v err=%v", created, err)
+	}
+	stamped := lastOK(t, raw, stationID)
+	if stamped == nil {
+		t.Fatal("first append left last_ok_at NULL, want stamped")
+	}
+
+	if _, created, err := s.Create(ctx, obs(stationID, 100, 99.9, "retry")); err != nil || created {
+		t.Fatalf("re-post: created=%v err=%v", created, err)
+	}
+
+	if got := lastOK(t, raw, stationID); *got != *stamped {
+		t.Errorf("folded re-post moved last_ok_at %d → %d, want unchanged", *stamped, *got)
+	}
+}
+
+// TestCreateNeverDeliveredKeepsLastOKAtNull: a station that has never
+// delivered keeps the field NULL, naming itself in every station listing.
+func TestCreateNeverDeliveredKeepsLastOKAtNull(t *testing.T) {
+	ctx := context.Background()
+	s, raw := openTest(t)
+	delivered := mustStation(t, raw, "rcm")
+	silent := mustStation(t, raw, "pp")
+
+	if _, created, err := s.Create(ctx, obs(delivered, 100, 10, "payload")); err != nil || !created {
+		t.Fatalf("create: created=%v err=%v", created, err)
+	}
+
+	if got := lastOK(t, raw, silent); got != nil {
+		t.Errorf("never-delivered station last_ok_at = %d, want NULL", *got)
 	}
 }
 
