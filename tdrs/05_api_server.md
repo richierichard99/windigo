@@ -159,10 +159,13 @@ usual order, and cheaper.
   | `station_id` | one station only | all |
   | `since` / `until` | epoch-second window, inclusive/exclusive | unbounded |
   | `limit` | max rows | 1000, server-capped at 10000 |
+  | `order` | `asc` or `desc` | `desc` |
 
-  Ascending by `(station_id, epoch)` — the PK order, so the index answers
-  the window directly; the next page is `since = last_epoch + 1`. No
-  offset, no cursor tokens.
+  Rows are ordered date-first on `(epoch, station_id)`; `desc` (the
+  default) is newest first, `order=asc` flips it. Paging stays
+  window-as-cursor: ascending pages forward with `since = last_epoch + 1`;
+  descending pages backward with `until =` the oldest epoch in the page
+  (already exclusive, no adjustment). No offset, no cursor tokens.
 - **Wiring order:** flags → `internal/db.Open` → `Migrate` → stores +
   pingers → handlers → `http.Server` → `ListenAndServe`/`Shutdown`.
   Everything before bind is fail-fast per tdrs/03.
@@ -178,7 +181,8 @@ usual order, and cheaper.
 - `DELETE /v1/stations/{id}` — deleting implies an observations policy
   (cascade? orphan?); `active` covers "stop and hide" meanwhile.
 - `PATCH` — if partial updates earn their complexity.
-- `/v1/observations/latest` — expressible as `until=now&limit=1` for now.
+- `/v1/observations/latest` — expressible as `limit=1` (newest-first by
+  default) for now.
 - Offset/cursor pagination beyond the epoch window — the window is the
   cursor until non-station-keyed queries appear.
 - Auth, TLS, request-logging middleware — LAN-only mode per tdrs/01 §6.
@@ -231,3 +235,17 @@ never would have.*
 `foreign_keys(1)` when the observations migration lands (tdrs/03's
 connection contract). The store translates the engine's failure into the
 400 naming the station; the wire contract is unchanged."*
+
+*"Update 2026-11-29: `GET /v1/observations` orders date-first on
+`(epoch, station_id)` — newest first by default, `order=asc|desc` to flip
+it, anything else a `400` (strict lowercase tokens, like `limit`). A
+limited read should answer 'most recent', not 'the first rows ever
+recorded', and the old station-grouped ascending order is dropped on
+purpose: a direction param that changes column order between values is
+two contracts wearing one name. The trade-off is carried knowingly — an
+unfiltered desc query can't walk the `(station_id, epoch)` PK index, so it
+pays a scan plus a top-N sort whose cost grows with history; the Pi Zero
+2 W is where that bites first. Station-scoped queries stay index-served.
+Deliberately deferred: an epoch index for unfiltered date-order scans,
+per-column sorting, and tie-splitting pagination when two stations share
+the page-boundary epoch (pre-existing — the window is the cursor, §5)."*
