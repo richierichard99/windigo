@@ -5,6 +5,7 @@ package wpstation_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -90,6 +91,20 @@ func TestFetch200WithHTML(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "estación meteorológica") {
 		t.Errorf("err = %q, want it to carry a body snippet", err)
+	}
+}
+
+func TestFetch200EmptyBody(t *testing.T) {
+	// the empty-source failure mode: a 200 serving zero bytes is its own
+	// named cause, not a parse error — there is no body to snippet
+	srv, _ := serveFixture(t, http.StatusOK, "")
+
+	_, err := fetcher().Fetch(context.Background(), srv.URL)
+	if err == nil {
+		t.Fatal("fetch of an empty 200 succeeded, want an error")
+	}
+	if !errors.Is(err, wpstation.ErrEmptyBody) {
+		t.Errorf("err = %v, want it to wrap ErrEmptyBody", err)
 	}
 }
 

@@ -220,12 +220,13 @@ internal/wpstation/   the wp_weather_station adapter: envelope → canonical
   then new finds, ascending by epoch, gated on `epoch > lastPosted`, POST
   each; (4) schedule `now + interval + jitter` on success, the doubled
   interval on failure.
-- **One back-off class, three logged causes.** All of these are "the cycle
+- **One back-off class, four logged causes.** All of these are "the cycle
   failed, double the interval, log the class":
 
   | Cause | Log line carries | Notes |
   |---|---|---|
   | non-200 from the source | status, station, next due | includes 403/bot-block HTML |
+  | 200 with an empty body | status and "empty body"; no snippet to show | seen in the wild: the source's php fatals after the headers and serves content-length: 0 — decoding that reads as a confusing json parse error, so it gets its own sentinel and name |
   | parse failure (incl. 200-with-HTML) | a ~200-byte body snippet | a shape change is indistinguishable from an outage without it |
   | unknown `source_type` | the type string | never touches the network, but reusing the path gives log decay for free |
 
@@ -264,7 +265,8 @@ internal/wpstation/   the wp_weather_station adapter: envelope → canonical
 - **Fixtures (recorded, under `internal/wpstation/testdata`):** the live
   payload captured today; a frozen epoch (same payload across polls); a
   flatline (epoch advances, values constant — parses as normal data, by
-  design, §5); a 403/bot-block HTML page; a 503; an empty observations array.
+  design, §5); a 403/bot-block HTML page; a 503; a 200 with an empty body;
+  an empty observations array.
   Engine tests cover the four behaviors the fixtures imply: normal → posted;
   frozen → gate, no post; flatline → posted (new epoch); block → back-off.
   The API-side bump gets its own store test: fresh append bumps, folded

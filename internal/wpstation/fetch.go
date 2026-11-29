@@ -8,6 +8,7 @@ package wpstation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,6 +23,13 @@ const userAgent = "windigo-scraper/0.1"
 // maxBodyBytes bounds the response body — the client-side sibling of the
 // server's decode cap. Over the bound is an error, not a silent truncation.
 const maxBodyBytes = 1 << 20 // 1 MiB
+
+// ErrEmptyBody marks a 200 that served zero bytes: the source answered, so
+// it is not a transport failure, but there is nothing to parse and no body
+// to snippet — typically the source's own backend dying after the headers.
+// Its own sentinel, so a poll's cause is nameable instead of a bare
+// decode error on empty input.
+var ErrEmptyBody = errors.New("empty body")
 
 // Fetcher fetches and parses one poll from a wp_weather_station source.
 type Fetcher struct {
@@ -59,6 +67,9 @@ func (f *Fetcher) Fetch(ctx context.Context, url string) ([]observations.Observa
 	}
 	if len(body) > maxBodyBytes {
 		return nil, fmt.Errorf("fetch feed: body exceeds %d bytes", maxBodyBytes)
+	}
+	if len(body) == 0 {
+		return nil, fmt.Errorf("fetch feed: status 200 with %w", ErrEmptyBody)
 	}
 
 	return Parse(body)
