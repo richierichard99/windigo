@@ -239,7 +239,8 @@ func TestPostStoreFailureIs500(t *testing.T) {
 }
 
 func TestQueryDefaults(t *testing.T) {
-	// No params: nil station filter, unbounded window, the default limit.
+	// No params: nil station filter, unbounded window, the default limit,
+	// newest first — the no-params default is desc.
 	st := &fakeStore{queryOut: nil}
 	res := doRequest(t, st, http.MethodGet, "/v1/observations", "")
 
@@ -252,6 +253,9 @@ func TestQueryDefaults(t *testing.T) {
 	}
 	if f.Limit != 1000 {
 		t.Errorf("limit = %d, want the default 1000", f.Limit)
+	}
+	if !f.Desc {
+		t.Errorf("desc = %v, want true (newest first by default)", f.Desc)
 	}
 
 	// An empty result is an empty array, not JSON null.
@@ -310,6 +314,35 @@ func TestQueryLimitInvalid(t *testing.T) {
 	}
 }
 
+func TestQueryOrderParam(t *testing.T) {
+	// order=asc|desc flips the direction; absent means the desc default.
+	tests := []struct {
+		name  string
+		query string
+		want  bool
+	}{
+		{"desc", "order=desc", true},
+		{"asc", "order=asc", false},
+		{"absent", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := &fakeStore{}
+			path := "/v1/observations"
+			if tt.query != "" {
+				path += "?" + tt.query
+			}
+			res := doRequest(t, st, http.MethodGet, path, "")
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", res.StatusCode)
+			}
+			if st.gotFilter.Desc != tt.want {
+				t.Errorf("desc = %v, want %v", st.gotFilter.Desc, tt.want)
+			}
+		})
+	}
+}
+
 func TestQueryMalformedParams(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -318,6 +351,7 @@ func TestQueryMalformedParams(t *testing.T) {
 		{"bad station_id", "station_id=abc"},
 		{"bad since", "since=abc"},
 		{"bad until", "until=abc"},
+		{"bad order", "order=bas"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

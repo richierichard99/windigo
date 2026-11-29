@@ -285,7 +285,8 @@ func TestWireObservationsRoundTrip(t *testing.T) {
 		t.Errorf("window = %+v, want exactly the first observation", window)
 	}
 
-	// Limited read: PK-order-first row.
+	// Limited read: with the newest-first default, one row means the
+	// latest one recorded.
 	res = do("GET", fmt.Sprintf("/v1/observations?station_id=%d&limit=1", station.ID), "")
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("limited GET status = %d, want 200", res.StatusCode)
@@ -295,8 +296,23 @@ func TestWireObservationsRoundTrip(t *testing.T) {
 		t.Fatalf("decode limited body: %v", err)
 	}
 	_ = res.Body.Close()
-	if len(limited) != 1 || limited[0].Epoch != epoch {
-		t.Errorf("limited = %+v, want the PK-order-first observation", limited)
+	if len(limited) != 1 || limited[0].Epoch != epoch+60 {
+		t.Errorf("limited = %+v, want the newest observation", limited)
+	}
+
+	// order=asc flips it: the oldest row comes back — the param reaches
+	// the store end-to-end.
+	res = do("GET", fmt.Sprintf("/v1/observations?station_id=%d&order=asc&limit=1", station.ID), "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("asc limited GET status = %d, want 200", res.StatusCode)
+	}
+	var oldest []observationJSON
+	if err := json.NewDecoder(res.Body).Decode(&oldest); err != nil {
+		t.Fatalf("decode asc limited body: %v", err)
+	}
+	_ = res.Body.Close()
+	if len(oldest) != 1 || oldest[0].Epoch != epoch {
+		t.Errorf("asc limited = %+v, want the oldest observation", oldest)
 	}
 
 	// Unknown station: the store's sentinel surfaces as a 400 naming it.

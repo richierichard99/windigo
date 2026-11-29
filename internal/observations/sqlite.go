@@ -182,8 +182,17 @@ func (s store) Query(ctx context.Context, f Filter) ([]Observation, error) {
 	if len(conds) > 0 {
 		query += " WHERE " + strings.Join(conds, " AND ")
 	}
-	// PK order, so the index answers the window directly.
-	query += " ORDER BY station_id, epoch LIMIT ?"
+	// Date-first both directions, station_id as the deterministic
+	// tiebreaker. With a station_id filter the PK index still serves the
+	// walk — equality on the leading column, epoch-ordered range, forward
+	// or reverse. Without one, date-first needs a scan plus a top-N sort
+	// bounded by the limit — fine at this scale, and an epoch index is
+	// the answer if it ever bites.
+	if f.Desc {
+		query += " ORDER BY epoch DESC, station_id DESC LIMIT ?"
+	} else {
+		query += " ORDER BY epoch, station_id LIMIT ?"
+	}
 	args = append(args, f.Limit)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)

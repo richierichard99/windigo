@@ -42,6 +42,9 @@ type Filter struct {
 	Since     *int64 // inclusive lower bound, nil = unbounded
 	Until     *int64 // exclusive upper bound, nil = unbounded
 	Limit     int    // always set by the caller: the default or the cap
+	Desc      bool   // true = newest first; always set by the caller — the
+	// HTTP handler owns the default (desc when order is absent), the same
+	// way it owns the limit's default. Zero value = ascending.
 }
 
 // Store is the observations module's storage contract, declared where
@@ -58,9 +61,10 @@ type Store interface {
 	// no station.
 	Create(ctx context.Context, o Observation) (Observation, bool, error)
 
-	// Query returns rows matching the filter, ascending by (station_id,
-	// epoch) — the PK order, so the index answers the window directly;
-	// the next page is since = last_epoch + 1. No offset, no cursor. An
+	// Query returns rows matching the filter, ordered by (epoch,
+	// station_id): newest first when Desc is set, oldest first otherwise.
+	// The next page is since = last_epoch + 1 when ascending, until =
+	// oldest epoch in the page when descending. No offset, no cursor. An
 	// empty result is a nil slice, not an error.
 	Query(ctx context.Context, f Filter) ([]Observation, error)
 }

@@ -266,18 +266,37 @@ func TestQueryWindowsAndOrder(t *testing.T) {
 	}
 
 	t.Run("no filter conditions", func(t *testing.T) {
-		got, err := s.Query(ctx, observations.Filter{Limit: 100})
+		got, err := s.Query(ctx, observations.Filter{Desc: false, Limit: 100})
 		if err != nil {
 			t.Fatalf("query: %v", err)
 		}
 		if len(got) != 5 {
 			t.Fatalf("len = %d, want 5", len(got))
 		}
-		// The exact order, not just the set: (station_id, epoch) ascending.
-		want := []string{"st1:100", "st1:105", "st1:110", "st2:100", "st2:110"}
+		// The exact order, not just the set: epoch ascending, station
+		// ascending on ties.
+		want := []string{"st1:100", "st2:100", "st1:105", "st1:110", "st2:110"}
 		for i, w := range want {
 			if *got[i].Raw != w {
-				t.Errorf("row %d raw = %q, want %q (PK order)", i, *got[i].Raw, w)
+				t.Errorf("row %d raw = %q, want %q (asc order)", i, *got[i].Raw, w)
+			}
+		}
+	})
+
+	t.Run("desc default ordering", func(t *testing.T) {
+		got, err := s.Query(ctx, observations.Filter{Desc: true, Limit: 100})
+		if err != nil {
+			t.Fatalf("query: %v", err)
+		}
+		if len(got) != 5 {
+			t.Fatalf("len = %d, want 5", len(got))
+		}
+		// The exact order, not just the set: epoch descending, station
+		// descending on ties.
+		want := []string{"st2:110", "st1:110", "st1:105", "st2:100", "st1:100"}
+		for i, w := range want {
+			if *got[i].Raw != w {
+				t.Errorf("row %d raw = %q, want %q (desc order)", i, *got[i].Raw, w)
 			}
 		}
 	})
@@ -299,7 +318,7 @@ func TestQueryWindowsAndOrder(t *testing.T) {
 
 	t.Run("since is inclusive", func(t *testing.T) {
 		since := int64(100)
-		got, err := s.Query(ctx, observations.Filter{StationID: &st1, Since: &since, Limit: 100})
+		got, err := s.Query(ctx, observations.Filter{StationID: &st1, Since: &since, Desc: false, Limit: 100})
 		if err != nil {
 			t.Fatalf("query: %v", err)
 		}
@@ -335,16 +354,29 @@ func TestQueryWindowsAndOrder(t *testing.T) {
 		}
 	})
 
-	t.Run("limit caps in PK order", func(t *testing.T) {
-		got, err := s.Query(ctx, observations.Filter{Limit: 2})
+	t.Run("limit caps in asc order", func(t *testing.T) {
+		got, err := s.Query(ctx, observations.Filter{Desc: false, Limit: 2})
 		if err != nil {
 			t.Fatalf("query: %v", err)
 		}
 		if len(got) != 2 {
 			t.Fatalf("len = %d, want 2", len(got))
 		}
-		if *got[0].Raw != "st1:100" || *got[1].Raw != "st1:105" {
-			t.Errorf("rows = %q/%q, want the first two in PK order", *got[0].Raw, *got[1].Raw)
+		if *got[0].Raw != "st1:100" || *got[1].Raw != "st2:100" {
+			t.Errorf("rows = %q/%q, want the first two in asc order", *got[0].Raw, *got[1].Raw)
+		}
+	})
+
+	t.Run("limit caps newest first in desc", func(t *testing.T) {
+		got, err := s.Query(ctx, observations.Filter{Desc: true, Limit: 2})
+		if err != nil {
+			t.Fatalf("query: %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("len = %d, want 2", len(got))
+		}
+		if *got[0].Raw != "st2:110" || *got[1].Raw != "st1:110" {
+			t.Errorf("rows = %q/%q, want the two newest rows", *got[0].Raw, *got[1].Raw)
 		}
 	})
 }

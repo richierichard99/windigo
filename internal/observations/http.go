@@ -188,6 +188,18 @@ func query(st Store) http.HandlerFunc {
 		} else {
 			f.Limit = defaultLimit
 		}
+		// Newest first by default: a limited read should answer "most
+		// recent", not "the first rows ever recorded". Strict lowercase
+		// tokens, like limit.
+		switch v := q.Get("order"); v {
+		case "", "desc": // absent means the default
+			f.Desc = true
+		case "asc":
+			f.Desc = false
+		default:
+			httputil.WriteError(w, http.StatusBadRequest, "invalid order")
+			return
+		}
 
 		rows, err := st.Query(r.Context(), f)
 		if err != nil {
