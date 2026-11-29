@@ -71,6 +71,7 @@ a `PUT` flipping `active`; a station that has never delivered keeps
 
 ```
 tdrs/           decision records (architecture, local dev stack, migrations)
+docs/           research notes (feed survey: candidates, endpoints, evidence)
 internal/db/     shared SQLite connection contract: DSN pragmas + Migrate(), one
                  package for every process that touches the DB
 internal/db/
@@ -261,6 +262,9 @@ quickstart) — the only difference is the Pi's address on the LAN.
   `pi:install`/`pi:deploy`, journald logs
 - [tdrs/07_scraper.md](tdrs/07_scraper.md) — the scraper: cadence and jitter,
   the epoch gate, per-station back-off and isolation, the pending buffer
+- [docs/candidate_feeds.md](docs/candidate_feeds.md) — survey of additional
+  scrapeable feeds near Málaga/Gibraltar (meteo365, Portus, METAR, AEMET),
+  endpoints verified 2026-11-29; input for the first additional-adapter TDR
 
 Remaining `task` targets (`mock`, `seed`) will be added here as the
 corresponding code appears.
