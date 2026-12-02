@@ -61,6 +61,14 @@ curl -X POST localhost:8080/v1/stations -d '{
   "source_type": "wp_weather_station",
   "lat": 36.707707, "lon": -4.413221
 }'
+
+curl -X POST localhost:8080/v1/stations -d '{
+  "slug": "portus-4505",
+  "name": "málaga — dique levante sur (puertos del estado)",
+  "source_url": "https://portus.puertos.es/portussvr/api/lastData/station/4505?locale=es",
+  "source_type": "portus",
+  "lat": 36.699, "lon": -4.415
+}'
 ```
 
 The next cycle picks it up — no restart, no rebuild. Standing a station down is
@@ -88,6 +96,10 @@ internal/scrape/    the poll engine: Source + Poster interfaces, per-station
 internal/wpstation/ the wp_weather_station adapter: the weather-station
                     plugin's /current payload → canonical observations, feed
                     element bytes preserved into raw; recorded fixtures
+internal/portus/    the portus adapter: puertos del estado's lastData POST
+                    API (body ["WIND"]) → canonical observations, feed m/s
+                    ×3.6 to the canonical km/h, whole body preserved into
+                    raw; recorded fixtures
 internal/httputil/  the only shared HTTP code: JSON encoding, bounded request
                     decoding, the {"error": "..."} envelope
 internal/health/    health route group owning its own routes: liveness

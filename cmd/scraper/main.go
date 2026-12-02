@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"windigo/internal/portus"
 	"windigo/internal/scrape"
 	"windigo/internal/wpstation"
 )
@@ -68,6 +69,7 @@ func wire(apiBase string, interval time.Duration, hc *http.Client) *scrape.Engin
 	poster := scrape.NewAPIClient(apiBase, hc)
 	sources := map[string]scrape.Source{
 		"wp_weather_station": wpstation.New(hc),
+		"portus":             portus.New(hc),
 	}
 	return scrape.New(poster, sources, scrape.DefaultConfig(interval))
 }

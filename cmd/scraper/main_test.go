@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,6 +117,73 @@ func TestWireRegistryGate(t *testing.T) {
 
 	if feedHits != 1 {
 		t.Errorf("feed hits = %d, want 1 — only the registered source type fetches", feedHits)
+	}
+}
+
+// TestWirePortusCycle drives exactly one Cycle through the real portus
+// adapter and the real api client: the fake feed asserts the POST
+// contract (method, ["WIND"] body) and serves a fixture-shaped body; the
+// engine fetches, maps (m/s ×3.6 → km/h), and posts the observation back.
+func TestWirePortusCycle(t *testing.T) {
+	var feedMethod string
+	var feedBody []byte
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		feedMethod = r.Method
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read feed request body: %v", err)
+		}
+		feedBody = b
+		_, _ = w.Write([]byte(`{"fecha":"2026-12-02 20:40:00.0","datos":[
+			{"nombreColumna":"vv_md","valor":"22","factor":10.0,"averia":false},
+			{"nombreColumna":"dv_md","valor":"313","factor":1.0,"averia":false},
+			{"nombreColumna":"vv_mx","valor":"27","factor":10.0,"averia":false}
+		]}`))
+	}))
+	t.Cleanup(feed.Close)
+
+	var posted map[string]any
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/stations":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[
+				{"id": 9, "slug": "portus-4505", "name": "malaga - dique levante sur",
+				 "source_url": "` + feed.URL + `", "source_type": "portus",
+				 "active": true, "last_ok_at": null}
+			]`))
+		case "/v1/observations":
+			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+				t.Errorf("decode posted body: %v", err)
+			}
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(api.Close)
+
+	engine := wire(api.URL, time.Minute, api.Client())
+	if wake := engine.Cycle(context.Background()); wake.IsZero() {
+		t.Fatal("cycle returned a zero wake")
+	}
+
+	if feedMethod != http.MethodPost {
+		t.Errorf("feed method = %s, want POST — the adapter owns the POST contract", feedMethod)
+	}
+	if string(feedBody) != `["WIND"]` {
+		t.Errorf("feed body = %q, want [\"WIND\"]", feedBody)
+	}
+	if posted == nil {
+		t.Fatal("the engine never posted — the registry or the wiring is broken")
+	}
+	if posted["station_id"] != float64(9) || posted["epoch"] != float64(1796244000) {
+		t.Errorf("posted = %v, want station 9 and the fecha's utc epoch", posted)
+	}
+	// the feed's m/s become the canonical km/h: 22/10 ×3.6 = 7.92, 27/10 ×3.6 = 9.72
+	if posted["wind_speed"] != float64(7.92) || posted["wind_gust"] != float64(9.72) ||
+		posted["wind_dir"] != float64(313) {
+		t.Errorf("posted = %v, want the mapped wind fields", posted)
 	}
 }
 
