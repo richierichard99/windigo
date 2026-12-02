@@ -55,13 +55,13 @@ func TestFetchLivePayload(t *testing.T) {
 		t.Errorf("got = %+v, want one observation at the fecha's epoch", got)
 	}
 
-	// the feed's contract: POST, the ["WIND"] body, json content type
+	// the feed's contract: POST, the variable-list body, json content type
 	r := (*seen)[0]
 	if r.Method != http.MethodPost {
 		t.Errorf("method = %s, want POST — the feed is POST-only", r.Method)
 	}
-	if body := string((*bodies)[0]); body != `["WIND"]` {
-		t.Errorf("request body = %q, want [\"WIND\"]", body)
+	if body := string((*bodies)[0]); body != `["WIND","AIR_TEMP","AIR_PRESURE"]` {
+		t.Errorf(`request body = %q, want ["WIND","AIR_TEMP","AIR_PRESURE"]`, body)
 	}
 	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
 		t.Errorf("content-type = %q, want application/json", ct)

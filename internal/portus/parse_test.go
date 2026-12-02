@@ -24,7 +24,7 @@ func loadFixture(t *testing.T, name string) []byte {
 
 // liveEpoch is the live fixture's fecha pinned as utc — the test states
 // the interpretation explicitly rather than trusting the feed's zone.
-var liveEpoch = time.Date(2026, 12, 2, 20, 40, 0, 0, time.UTC).Unix()
+var liveEpoch = time.Date(2026, 12, 2, 21, 30, 0, 0, time.UTC).Unix()
 
 func TestParseLivePayload(t *testing.T) {
 	got, err := portus.Parse(loadFixture(t, "live.json"))
@@ -38,25 +38,70 @@ func TestParseLivePayload(t *testing.T) {
 	if o.Epoch != liveEpoch {
 		t.Errorf("epoch = %d, want the fecha as utc (%d)", o.Epoch, liveEpoch)
 	}
-	if o.WindDir == nil || *o.WindDir != 313 {
-		t.Errorf("wind_dir = %v, want 313 (dv_md straight through)", o.WindDir)
+	if o.WindDir == nil || *o.WindDir != 297 {
+		t.Errorf("wind_dir = %v, want 297 (dv_md straight through)", o.WindDir)
 	}
 	// speeds are m/s on the feed and km/h in the canonical columns:
-	// 22/10 m/s ×3.6 = 7.92, 27/10 ×3.6 = 9.72
-	if o.WindSpeed == nil || *o.WindSpeed != 7.92 {
-		t.Errorf("wind_speed = %v, want 7.92", o.WindSpeed)
+	// 27/10 m/s ×3.6 = 9.72, 30/10 ×3.6 = 10.8
+	if o.WindSpeed == nil || *o.WindSpeed != 9.72 {
+		t.Errorf("wind_speed = %v, want 9.72", o.WindSpeed)
 	}
-	if o.WindGust == nil || *o.WindGust != 9.72 {
-		t.Errorf("wind_gust = %v, want 9.72", o.WindGust)
+	if o.WindGust == nil || *o.WindGust != 10.8 {
+		t.Errorf("wind_gust = %v, want 10.8", o.WindGust)
 	}
-	if o.Temp != nil || o.Pressure != nil || o.Humidity != nil || o.Precip != nil {
-		t.Errorf("non-wind columns = %+v, want all nil — the WIND call carries none", o)
+	// the widened body answers ta/ps too: 1400/100 °C and 102230/100 mb
+	// straight through — no portus variable serves humidity or precip,
+	// so those stay nil
+	if o.Temp == nil || *o.Temp != 14.0 || o.Pressure == nil || *o.Pressure != 1022.3 {
+		t.Errorf("temp/pressure = %v/%v, want 14.0/1022.3 (ta/ps divided out)", o.Temp, o.Pressure)
+	}
+	if o.Humidity != nil || o.Precip != nil {
+		t.Errorf("humidity/precip = %v/%v, want nil — no portus variable serves them", o.Humidity, o.Precip)
 	}
 	if o.StationID != 0 {
 		t.Errorf("station_id = %d, want zero — the engine stamps identity", o.StationID)
 	}
 	if o.Raw == nil || !strings.Contains(*o.Raw, `"nombreColumna":"vv_md"`) {
 		t.Errorf("raw = %v, want the body's own bytes", o.Raw)
+	}
+}
+
+func TestParseWindOnlyPayload(t *testing.T) {
+	// a station that serves no air variables answers the widened body
+	// with wind rows only — the missing rows are missing readings, not
+	// errors, so temp/pressure stay nil and the wind maps as usual
+	got, err := portus.Parse(loadFixture(t, "windonly.json"))
+	if err != nil {
+		t.Fatalf("parse windonly.json: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("len = %d, want 1 — one observation per call", len(got))
+	}
+	o := got[0]
+	if o.Epoch != time.Date(2026, 12, 2, 21, 20, 0, 0, time.UTC).Unix() {
+		t.Errorf("epoch = %d, want the fecha as utc (1796246400)", o.Epoch)
+	}
+	if o.WindDir == nil || *o.WindDir != 78 ||
+		o.WindSpeed == nil || *o.WindSpeed != 18.0 ||
+		o.WindGust == nil || *o.WindGust != 27.72 {
+		t.Errorf("o = %+v, want wind_dir 78, wind_speed 18.0, wind_gust 27.72", o)
+	}
+	if o.Temp != nil || o.Pressure != nil || o.Humidity != nil || o.Precip != nil {
+		t.Errorf("air columns = %+v, want all nil — the station serves none", o)
+	}
+}
+
+func TestParseNullFechaIsParseError(t *testing.T) {
+	// asking a station for a variable it doesn't serve answers
+	// {"fecha":null,"datos":[]} — a mis-probed station row. loud, not
+	// zero-observations: silent zero-obs would read as healthy silence
+	// for a misconfiguration
+	_, err := portus.Parse(loadFixture(t, "nullfecha.json"))
+	if err == nil {
+		t.Fatal("parse of a null-fecha body succeeded, want error")
+	}
+	if !strings.Contains(err.Error(), "fecha") {
+		t.Errorf("err = %q, want it to name the fecha", err)
 	}
 }
 
@@ -199,8 +244,10 @@ func TestParseUnknownColumnSkipped(t *testing.T) {
 }
 
 func TestParseMissingGustRow(t *testing.T) {
-	// a missing wind column is a missing reading: nil, not an error
-	body := []byte(`{"fecha":"2026-12-02 20:40:00.0","datos":[
+	// a missing wind column is a missing reading: nil, not an error.
+	// the hand-made body carries the live fixture's fecha so the
+	// liveEpoch pin applies
+	body := []byte(`{"fecha":"2026-12-02 21:30:00.0","datos":[
 		{"nombreColumna":"vv_md","valor":"22","factor":10.0},
 		{"nombreColumna":"dv_md","valor":"313","factor":1.0}]}`)
 	got, err := portus.Parse([]byte(body))

@@ -122,8 +122,9 @@ func TestWireRegistryGate(t *testing.T) {
 
 // TestWirePortusCycle drives exactly one Cycle through the real portus
 // adapter and the real api client: the fake feed asserts the POST
-// contract (method, ["WIND"] body) and serves a fixture-shaped body; the
-// engine fetches, maps (m/s ×3.6 → km/h), and posts the observation back.
+// contract (method, the three-variable body) and serves a fixture-shaped
+// body; the engine fetches, maps (m/s ×3.6 → km/h, ta/ps straight
+// through), and posts the observation back.
 func TestWirePortusCycle(t *testing.T) {
 	var feedMethod string
 	var feedBody []byte
@@ -137,7 +138,9 @@ func TestWirePortusCycle(t *testing.T) {
 		_, _ = w.Write([]byte(`{"fecha":"2026-12-02 20:40:00.0","datos":[
 			{"nombreColumna":"vv_md","valor":"22","factor":10.0,"averia":false},
 			{"nombreColumna":"dv_md","valor":"313","factor":1.0,"averia":false},
-			{"nombreColumna":"vv_mx","valor":"27","factor":10.0,"averia":false}
+			{"nombreColumna":"vv_mx","valor":"27","factor":10.0,"averia":false},
+			{"nombreColumna":"ta","valor":"1400","factor":100.0,"averia":false},
+			{"nombreColumna":"ps","valor":"102230","factor":100.0,"averia":false}
 		]}`))
 	}))
 	t.Cleanup(feed.Close)
@@ -171,8 +174,8 @@ func TestWirePortusCycle(t *testing.T) {
 	if feedMethod != http.MethodPost {
 		t.Errorf("feed method = %s, want POST — the adapter owns the POST contract", feedMethod)
 	}
-	if string(feedBody) != `["WIND"]` {
-		t.Errorf("feed body = %q, want [\"WIND\"]", feedBody)
+	if string(feedBody) != `["WIND","AIR_TEMP","AIR_PRESURE"]` {
+		t.Errorf(`feed body = %q, want ["WIND","AIR_TEMP","AIR_PRESURE"]`, feedBody)
 	}
 	if posted == nil {
 		t.Fatal("the engine never posted — the registry or the wiring is broken")
@@ -184,6 +187,11 @@ func TestWirePortusCycle(t *testing.T) {
 	if posted["wind_speed"] != float64(7.92) || posted["wind_gust"] != float64(9.72) ||
 		posted["wind_dir"] != float64(313) {
 		t.Errorf("posted = %v, want the mapped wind fields", posted)
+	}
+	// ta/ps go straight through — the canonical temp is ºC too and mb is
+	// numerically hPa, so no conversion on either: 1400/100 = 14.0, 102230/100 = 1022.3
+	if posted["temp"] != float64(14.0) || posted["pressure"] != float64(1022.3) {
+		t.Errorf("posted = %v, want the mapped air fields", posted)
 	}
 }
 

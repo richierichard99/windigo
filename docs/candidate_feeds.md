@@ -2,9 +2,11 @@
 
 *Research note, not a decision record: a survey of openly scrapeable weather-station
 feeds near Málaga and Gibraltar — the candidate second sources for the scraper.
-Everything marked **verified** was fetched live on 2026-11-29 (~19:30–20:45 UTC)
-with plain curl, no key, no auth, and answered with current data. Feeds rot: if
-this note is old, re-verify before trusting a URL (§7 has the one-liners).
+Everything marked **verified** was fetched live with plain curl, no key, no
+auth, and answered with current data — 2026-11-29 (~19:30–20:45 UTC) for the
+original survey, 2026-12-02 (~21:10 UTC) for the portus air variables (§3.2).
+Feeds rot: if this note is old, re-verify before trusting a URL (§7 has the
+one-liners).
 Adopting any of these is one TDR per adapter, on the tdrs/07 contract — nothing
 here is decided.*
 
@@ -145,7 +147,8 @@ app uses (undocumented, but plain HTTP):
 ```
 GET  https://portus.puertos.es/portussvr/api/estaciones/rt/WIND?locale=es
 POST https://portus.puertos.es/portussvr/api/lastData/station/{id}?locale=es
-     body: ["WIND"]
+     body: ["WIND"]                           — wind alone (today's adapter)
+     body: ["WIND","AIR_TEMP","AIR_PRESURE"]  — verified combined, one POST
 ```
 
 The registry returns all 147 wind stations with lat/lon and `cadencia` (it
@@ -153,7 +156,11 @@ The registry returns all 147 wind stations with lat/lon and `cadencia` (it
 request: `fecha` is the observation timestamp, and each `datos[]` row is one
 parameter — mean wind (`vv_md`), direction (`dv_md`), max wind a.k.a. gust
 (`vv_mx`), gust direction (`dv_mx`). Speeds are `valor`/`factor` = m/s
-(`"25"` with `factor: 10` → 2.5 m/s).
+(`"25"` with `factor: 10` → 2.5 m/s). The body is a list of variable types,
+not just wind: the app's own JS enumerates twelve (`AIR_TEMP` and
+`AIR_PRESURE` among them — the latter sic, the app misspells "pressure"),
+and the answer merges every requested type's rows into one observation under
+one `fecha`.
 
 Stations of interest:
 
@@ -164,6 +171,19 @@ Stations of interest:
 | **4396** | Campamento (Bay of Gibraltar) | 36.173, -5.381 | 10 min |
 | 4398 | Tarifa — dique del Puerto | 36.008, -5.601 | 10 min |
 | 4391/4394/4395/4399 | Algeciras bay diques | 36.12–36.15, ~-5.42 | 1–10 min |
+
+Beyond wind (probed live 2026-12-02): of the shortlist only **4505** serves
+more than the wind set — air temperature (`ta`, °C, `valor`/`factor` 100)
+and atmospheric pressure (`ps`, mb, factor 100) — so the second Málaga series
+can carry `temp` and `pressure` on the canonical columns with no schema
+change (mb is numerically hPa). 4392/4396/4398 answer a widened body with
+wind rows only. No portus variable serves humidity or precipitation — those
+canonical columns stay null from this source whatever the body. The rest of
+the enum is sea state, not met — waves, currents, salinity, sea level,
+seiche, water temp — served by buoys, the Strait HF radar and mareógrafos
+around the region, all answering the same call shape. None of it fits
+windigo's canonical columns; noted only to bound the body: ask a station for
+what it serves.
 
 Caveats: this is a government app's internal API — keep the honest UA and ≥60s
 posture, which stays far below the traffic their own public map generates.
@@ -213,6 +233,48 @@ Second pass (~20:05 UTC), same shape verbatim as 4398 above. Station 4392
 </details>
 
 <details>
+<summary>agent context — the air variables (probed 2026-12-02 ~21:10 UTC)</summary>
+
+How the variable list was found: the vue app's JS chunks define a
+`variableType` enum, and the map popup POSTs the active layers' list —
+`post("lastData/station/" + id, layers.map(l => l.mapOption.variableType))`.
+Twelve in total: `WIND`, `AIR_TEMP`, `AIR_PRESURE` (the app's own
+misspelling), `WATER_TEMP`, `SEA_LEVEL`, `SALINITY`, `WAVE`, `WAVE_LW`,
+`CURRENTS`, `CURRENTS_LW`, `SEICHE`, `AGITATION`. Only the first three are
+met.
+
+Station 4505, body `["WIND","AIR_TEMP","AIR_PRESURE"]` — one observation, six
+rows, one `fecha` (ids and long names dropped, whitespace condensed):
+
+```json
+{"fecha":"2026-12-02 21:10:00.0","datos":[
+ {"nombreColumna":"vv_md","valor":"26","factor":10.0,"unidad":"m/s","variable":"WIND","averia":false},
+ {"nombreColumna":"dv_md","valor":"311","factor":1.0,"unidad":"º","variable":"WIND","averia":false},
+ {"nombreColumna":"vv_mx","valor":"29","factor":10.0,"unidad":"m/s","variable":"WIND","averia":false},
+ {"nombreColumna":"dv_mx","valor":"306","factor":1.0,"unidad":"º","variable":"WIND","averia":false},
+ {"nombreColumna":"ta","valor":"1430","factor":100.0,"unidad":"ºC","variable":"AIR_TEMP","averia":false},
+ {"nombreColumna":"ps","valor":"102220","factor":100.0,"unidad":"mb","variable":"AIR_PRESURE","averia":false}]}
+```
+
+`ta` 14.30 °C, `ps` 1022.20 mb — evening-plausible for Málaga in December,
+and the same `fecha` the wind rows carry.
+
+Probe results that shape the contract:
+
+- bodies must use the exact enum names: `["AIR"]`, `["SEA"]`, `["WATER"]`,
+  `["ALL"]` all answer 500 — `AIR_PRESURE`'s misspelling is load-bearing.
+- a variable the station doesn't serve answers 200 with
+  `{"fecha":null,"datos":[]}` (4505 + `["WAVE"]` or `["SALINITY"]`) — today's
+  `["WIND"]` body never sees the shape, a widened body will (fixture).
+- the registry routes beyond wind are inconsistent server-side —
+  `rt/{AIR,SEA,WATER}` answer 500 while
+  `rt/{WAVE,CURRENTS,SALINITY,SEICHE,AGITATION}` answer — so per-station
+  `lastData` stays the ground truth for what a station serves, same rule as
+  the stale `estado` fields.
+
+</details>
+
+<details>
 <summary>agent context — adapter notes</summary>
 
 - **direction encoding: degrees, resolved.** `unidad` says `º`, and the two
@@ -231,7 +293,17 @@ Second pass (~20:05 UTC), same shape verbatim as 4398 above. Station 4392
 - a `averia: true` row or an empty `datos[]` is the source telling you the
   instrument is down — worth its own fixture.
 - failure modes to fixture: POST answered 405 (route change), registry 400
-  (missing locale), stale `fecha` (frozen feed — the epoch gate handles it).
+  (missing locale), stale `fecha` (frozen feed — the epoch gate handles it),
+  and `{"fecha":null,"datos":[]}` — the answer when the station serves none
+  of the requested variables; today's `["WIND"]` body never sees it on a wind
+  station, but a widened body or a mis-probed station will, and the current
+  parse fails it loudly on the missing `fecha`.
+- if the adoption TDR widens the body to `["WIND","AIR_TEMP","AIR_PRESURE"]`
+  on stations that serve air (4505 alone in the shortlist): `ta` °C (factor
+  100) maps onto canonical `temp`, `ps` mb (factor 100) onto canonical
+  `pressure` — mb is numerically hPa, no conversion; the wind mapping and
+  m/s → km/h factor are untouched. No variable serves humidity or precip, so
+  those columns stay null from this source whatever the body.
 </details>
 
 ### 3.3 METAR — Gibraltar & Málaga airports (NOAA aviationweather)
@@ -402,7 +474,7 @@ back-off isolating per-station failure. The mapping:
 | `source_type` | method | epoch from | unit of `wind_speed` | notes |
 |---|---|---|---|---|
 | `meteo365` | GET JSON | `observation_time` (parse) | km/h | closest to wpstation's shape |
-| `portus` | **POST** JSON | `fecha` (parse, TZ to pin) | **m/s** (`valor`/`factor`) | direction encoding open (§3.2) |
+| `portus` | **POST** JSON | `fecha` (parse, TZ to pin) | **m/s** (`valor`/`factor`) | direction encoding open (§3.2); air temp/pressure ride the same POST (§3.2) |
 | `metar_noaa` | GET JSON | `obsTime` (already unix) | **knots** | public domain, keyless |
 | `aemet` | GET JSON (key) | `FINT` (parse) | km/h (`VV10m`) | attribution required; 8-point compass on the bulk route |
 
@@ -428,6 +500,13 @@ here:
 3. **portus specifics.** `fecha` timezone (UTC observed twice, §3.2) and the
    undocumented-API posture (honest UA, ≥60s — same rule, stated because the
    API is not a public contract). Direction is settled as degrees (§3.2).
+   Whether the body widens beyond `["WIND"]` — to
+   `["WIND","AIR_TEMP","AIR_PRESURE"]` on stations that serve air, 4505 alone
+   in the shortlist — is that TDR's call: `ta` °C and `ps` mb (≡ hPa) land on
+   canonical `temp`/`pressure` unchanged, and no variable serves humidity or
+   precip (§3.2). Waves, currents and sea level exist nearby (§3.2) but fit
+   no canonical column — adopting any of them starts with a schema decision,
+   not an adapter.
 4. **aemet specifics,** only if it joins later. Key storage (the API key
    becomes the first secret windigo holds — it does not fit in the stations
    table; a scraper flag or env var, decided in the TDR) and where the
@@ -442,8 +521,9 @@ touches any capacity ceiling in tdrs/01.
 <details>
 <summary>agent context — the exact probes this note is based on</summary>
 
-Run these before trusting anything above; every line answered on
-2026-11-29 ~19:30–20:45 UTC. One-off GETs, no sustained polling, honest UA
+Run these before trusting anything above; every line answered as described —
+2026-11-29 ~19:30–20:45 UTC for the original set, 2026-12-02 ~21:10–21:30 UTC
+for the portus variable probes. One-off GETs, no sustained polling, honest UA
 (`windigo-research/0.1`) where a UA was sent at all.
 
 ```sh
@@ -461,6 +541,11 @@ for id in 4505 4392 4396 4398; do
   curl -s -X POST -H 'Content-Type: application/json' -d '["WIND"]' \
     "https://portus.puertos.es/portussvr/api/lastData/station/$id?locale=es"; echo
 done
+
+# portus air variables — expect one merged observation: the four wind rows + ta + ps
+curl -s -X POST -H 'Content-Type: application/json' \
+  -d '["WIND","AIR_TEMP","AIR_PRESURE"]' \
+  'https://portus.puertos.es/portussvr/api/lastData/station/4505?locale=es'
 
 # metar — one id per request; +-joined ids errored
 curl -s 'https://aviationweather.gov/api/data/metar?ids=LXGB&format=json'

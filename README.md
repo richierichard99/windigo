@@ -97,9 +97,10 @@ internal/wpstation/ the wp_weather_station adapter: the weather-station
                     plugin's /current payload → canonical observations, feed
                     element bytes preserved into raw; recorded fixtures
 internal/portus/    the portus adapter: puertos del estado's lastData POST
-                    API (body ["WIND"]) → canonical observations, feed m/s
-                    ×3.6 to the canonical km/h, whole body preserved into
-                    raw; recorded fixtures
+                    API (body ["WIND","AIR_TEMP","AIR_PRESURE"]) → canonical
+                    observations, feed m/s ×3.6 to the canonical km/h, ta in
+                    °C and ps in mb (≡ hPa) straight through, whole body
+                    preserved into raw; recorded fixtures
 internal/httputil/  the only shared HTTP code: JSON encoding, bounded request
                     decoding, the {"error": "..."} envelope
 internal/health/    health route group owning its own routes: liveness

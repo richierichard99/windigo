@@ -1,6 +1,6 @@
-// fetch.go is the fetcher half of the adapter: POST the WIND variable
-// list to the source url with an honest user agent, bound the body, hand
-// the bytes to Parse. The http.Client comes from the composition root
+// fetch.go is the fetcher half of the adapter: POST the variable list to
+// the source url with an honest user agent, bound the body, hand the
+// bytes to Parse. The http.Client comes from the composition root
 // (timeout, transport, keep-alives) — this package owns none of that. The
 // result satisfies scrape.Source structurally, with no import of the
 // engine.
@@ -22,10 +22,13 @@ import (
 // version plumbing beyond the constant.
 const userAgent = "windigo-scraper/0.1"
 
-// requestBody is the fixed POST body: the variable list the feed serves
-// one observation per call for. GET on the same url answers 405 — the
-// method and body are part of the feed's contract.
-const requestBody = `["WIND"]`
+// requestBody is the fixed POST body: the feed's own variableType enum,
+// misspelling (AIR_PRESURE) intact and load-bearing — a guessed name
+// answers 500. One body serves every portus station: stations that serve
+// no air variables answer wind rows only, their observations keep
+// temp/pressure nil. GET on the same url answers 405 — the method and
+// body are part of the feed's contract.
+const requestBody = `["WIND","AIR_TEMP","AIR_PRESURE"]`
 
 // maxBodyBytes bounds the response body — the client-side sibling of the
 // server's decode cap. Over the bound is an error, not a silent truncation.
@@ -49,7 +52,7 @@ func New(hc *http.Client) *Fetcher {
 }
 
 // Fetch pulls one poll's observations from the source url. The feed is
-// POST-only: the method and the ["WIND"] body are its contract, not
+// POST-only: the method and the variable-list body are its contract, not
 // browser impersonation — the user agent stays honest.
 func (f *Fetcher) Fetch(ctx context.Context, url string) ([]observations.Observation, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(requestBody))

@@ -1,16 +1,17 @@
 // Package portus is the portus adapter: it turns puertos del estado's
-// lastData station payload (the ["WIND"] call) into canonical
-// observations. The whole response body is one observation's element, so
-// the body's bytes are preserved into raw verbatim, and station identity
-// stays zero: the engine stamps it from the station row, so the adapter
-// never learns station identity.
+// lastData station payload (the ["WIND","AIR_TEMP","AIR_PRESURE"] call)
+// into canonical observations. The whole response body is one
+// observation's element, so the body's bytes are preserved into raw
+// verbatim, and station identity stays zero: the engine stamps it from
+// the station row, so the adapter never learns station identity.
 //
 // The feed answers a POST with one observation per call: fecha is the
 // timestamp ("YYYY-MM-DD HH:MM:SS.m", UTC — confirmed against the wall
 // clock, spain is UTC+1 in winter, so a local-time misread would be
-// obvious), and each datos[] row carries one parameter keyed by
-// nombreColumna. valor is a string holding a factored numerator — the
-// final value is valor / factor, never valor itself.
+// obvious), the answer merges every requested variable's rows into that
+// one observation under the one fecha, and each datos[] row carries one
+// parameter keyed by nombreColumna. valor is a string holding a factored
+// numerator — the final value is valor / factor, never valor itself.
 package portus
 
 import (
@@ -110,9 +111,23 @@ func Parse(body []byte) ([]observations.Observation, error) {
 		case "dv_md": // mean direction, degrees, straight through
 			d := n / r.Factor
 			o.WindDir = &d
+		case "ta": // air temperature, ºC — the canonical temp is ºC too, no conversion
+			// no round2 here, unlike the speeds: a single correctly-rounded
+			// division lands on the nearest double of the true decimal
+			// (1400/100 → 14) and encodes clean through go's shortest-repr
+			// json, so there is no ×3.6-style compound rounding to correct
+			t := n / r.Factor
+			o.Temp = &t
+		case "ps": // atmospheric pressure, mb — numerically hPa, no conversion
+			// same as ta: the single division is already the true decimal's
+			// nearest double (102230/100 → 1022.3), nothing to round
+			p := n / r.Factor
+			o.Pressure = &p
 		default:
 			// an unknown column name (dv_mx among them — the schema has
-			// one direction) is tolerated: skipped, not an error
+			// one direction) is tolerated: skipped, not an error. no
+			// portus variable serves humidity or precip either — those
+			// stay nil by the same route.
 		}
 	}
 	return []observations.Observation{o}, nil
