@@ -85,6 +85,75 @@ func TestWireEndToEndCycle(t *testing.T) {
 	}
 }
 
+// TestWireEndToEndPortusCycle drives one Cycle through the real portus
+// adapter and the real api client: the fake api lists one portus station
+// whose source_url points at a fake feed answering the lastData shape;
+// the engine fetches, maps — m/s onto the columns' km/h — and posts the
+// observation back.
+func TestWireEndToEndPortusCycle(t *testing.T) {
+	var posted map[string]any
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/stations":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[
+				{"id": 9, "slug": "portus_4505", "name": "málaga dique levante sur",
+				 "source_url": "` + feedSrv.URL + `", "source_type": "portus",
+				 "active": true, "last_ok_at": null}
+			]`))
+		case "/v1/observations":
+			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+				t.Errorf("decode posted body: %v", err)
+			}
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(api.Close)
+
+	const feedBody = `{"fecha":"2026-12-02 20:20:00.0","datos":[
+		{"nombreColumna":"vv_md","valor":"23","factor":10.0,"unidad":"m/s","averia":false},
+		{"nombreColumna":"dv_md","valor":"312","factor":1.0,"unidad":"º","averia":false},
+		{"nombreColumna":"vv_mx","valor":"25","factor":10.0,"unidad":"m/s","averia":false}
+	]}`
+	feedSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(feedBody))
+	}))
+	t.Cleanup(feedSrv.Close)
+
+	engine := wire(api.URL, time.Minute, api.Client())
+	if wake := engine.Cycle(context.Background()); wake.IsZero() {
+		t.Fatal("cycle returned a zero wake")
+	}
+
+	if posted == nil {
+		t.Fatal("the engine never posted — the registry or the wiring is broken")
+	}
+	if posted["station_id"] != float64(9) {
+		t.Errorf("posted station_id = %v, want 9", posted["station_id"])
+	}
+	if posted["epoch"] != float64(liveFechaEpoch) {
+		t.Errorf("posted epoch = %v, want fecha as unix seconds", posted["epoch"])
+	}
+	if posted["wind_speed"] != 23.0/10.0*3.6 {
+		t.Errorf("posted wind_speed = %v, want the m/s reading converted to km/h", posted["wind_speed"])
+	}
+	if posted["wind_dir"] != float64(312) {
+		t.Errorf("posted wind_dir = %v, want 312", posted["wind_dir"])
+	}
+	if posted["wind_gust"] != 25.0/10.0*3.6 {
+		t.Errorf("posted wind_gust = %v, want the m/s gust converted to km/h", posted["wind_gust"])
+	}
+	if raw, ok := posted["raw"].(string); !ok || !strings.Contains(raw, `"fecha":"2026-12-02 20:20:00.0"`) {
+		t.Errorf("posted raw = %v, want the response's own bytes", posted["raw"])
+	}
+}
+
+// liveFechaEpoch is the wiring fixtures' fecha as unix seconds:
+// 2026-12-02 20:20:00 UTC.
+var liveFechaEpoch = time.Date(2026, 12, 2, 20, 20, 0, 0, time.UTC).Unix()
+
 // TestWireRegistryGate: a source_type with no registry line is never
 // fetched — the registry is the whole extensibility mechanism, so its
 // gating must be observable here too.

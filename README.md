@@ -67,6 +67,20 @@ The next cycle picks it up — no restart, no rebuild. Standing a station down i
 a `PUT` flipping `active`; a station that has never delivered keeps
 `last_ok_at` NULL, which names itself in `GET /v1/stations`.
 
+A second source type joins the same way — e.g. the portus network's
+minute-cadence Málaga station, whose adapter posts `["WIND"]` to the row's url
+and converts its m/s onto the wind columns' km/h:
+
+```sh
+curl -X POST localhost:8080/v1/stations -d '{
+  "slug": "portus_4505",
+  "name": "málaga dique levante sur",
+  "source_url": "https://portus.puertos.es/portussvr/api/lastData/station/4505?locale=es",
+  "source_type": "portus",
+  "lat": 36.698942, "lon": -4.4147306
+}'
+```
+
 ## Layout
 
 ```
@@ -88,6 +102,9 @@ internal/scrape/    the poll engine: Source + Poster interfaces, per-station
 internal/wpstation/ the wp_weather_station adapter: the weather-station
                     plugin's /current payload → canonical observations, feed
                     element bytes preserved into raw; recorded fixtures
+internal/portus/    the portus adapter: puertos del estado's lastData answer
+                    (POST, ["WIND"]) → canonical observations, m/s converted
+                    onto the wind columns' km/h; recorded fixtures
 internal/httputil/  the only shared HTTP code: JSON encoding, bounded request
                     decoding, the {"error": "..."} envelope
 internal/health/    health route group owning its own routes: liveness

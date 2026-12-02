@@ -1,0 +1,5 @@
+{"fecha":"2026-12-02 20:21:00.0","datos":[
+ {"id":42,"nombreParametro":"Velocidad del viento","nombreColumna":"vv_md","paramEseoo":"WindSpeed","valor":"23","factor":10.0,"unidad":"m/s","paramQC":false,"variable":"WIND","averia":true},
+ {"id":40,"nombreParametro":"Direc. de proced. del Viento","nombreColumna":"dv_md","paramEseoo":"WindDir","valor":"312","factor":1.0,"unidad":"º","paramQC":false,"variable":"WIND","averia":true},
+ {"id":43,"nombreParametro":"Velocidad Máxima del Viento","nombreColumna":"vv_mx","paramEseoo":"WindSpeedMax","valor":"25","factor":10.0,"unidad":"m/s","paramQC":false,"variable":"WIND","averia":true},
+ {"id":41,"nombreParametro":"Dirección de proced. del  Viento  Máximo","nombreColumna":"dv_mx","paramEseoo":"WindDirMax","valor":"310","factor":1.0,"unidad":"º","paramQC":false,"variable":"WIND","averia":true}]}
