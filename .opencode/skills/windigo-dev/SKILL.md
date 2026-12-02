@@ -1,6 +1,6 @@
 ---
 name: Windigo Workflow
-description: How development works in the windigo repo — TDR-first decisions, Taskfile as the single entrypoint, agent-run verification (local machine only, the Pi is prod), agent never stages or commits. Use for any windigo work.
+description: How development works in the windigo repo — TDRs for significant decisions, Taskfile as the single entrypoint, agent-run verification (local machine only, the Pi is prod), agent never stages or commits. Use for any windigo work.
 ---
 
 # Windigo Workflow
@@ -8,17 +8,23 @@ description: How development works in the windigo repo — TDR-first decisions, 
 How to develop in this repository. Read `README.md`; read all `tdrs/*.md` before
 proposing anything. Those records are the contract this skill describes.
 
-## 1. TDR first, then code
+## 1. TDR for significant decisions, then code
 
-- Anything non-trivial starts as a decision record in `tdrs/`, numbered
-  `NN_<topic>.md`, dated, before implementation starts. Cheap decisions
-  (typos, mechanical edits) don't need one.
+- TDRs are for significant technical decisions, not every technical
+  consideration: a choice that adds a component or capability, changes the
+  shape of the system, or has consequences that outlive the diff needs a
+  record — e.g. introducing a GraphQL router. Routine, reversible work
+  (typos, mechanical edits, changing a field to a uuid) doesn't. When a
+  decision is borderline, ask the user rather than defaulting either way.
+- A record lives in `tdrs/`, numbered `NN_<topic>.md`, dated, written before
+  implementation starts.
 - Match the voice of the existing records: decision first, options considered
   (the trade-off matters more than the choice), why the winner won,
   "deliberately deferred" items, and known risks in order of what bites.
 - The user reviews and commits the TDR before implementation. Never write code
-  for a decision that isn't recorded or clearly covered by an existing TDR —
-  draft the record (or an amendment to an existing one) and wait.
+  for a significant decision that isn't recorded or clearly covered by an
+  existing TDR — draft the record (or an amendment to an existing one) and
+  wait.
 - Don't silently expand something a TDR deliberately deferred. Flag it instead.
 
 ## 2. Taskfile is the single entrypoint
@@ -80,7 +86,8 @@ proposing anything. Those records are the contract this skill describes.
 - Go for the scraper and API; SQLite as a plain file in WAL mode; no Docker in
   the daily loop (container = opt-in profile later, never hosting the DB).
 - Schema: composite PK `(station_id, epoch)`, multi-station from day one.
-  Schema changes only via the migration path/TDR, never ad-hoc.
+  Schema changes only via the migration path, never ad-hoc; a TDR as well
+  when the change is significant.
 - Any code that will touch real feeds: honest custom `User-Agent`, ≥60s
   interval with jitter, back-off on non-200s, per-station failure isolation.
   Mocks/fixtures must cover the known failure modes: normal payload,

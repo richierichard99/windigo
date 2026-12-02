@@ -16,5 +16,8 @@ data/
 # crossbuild output — linux/arm64 binaries for the Pi, never committed (tdrs/04 §1)
 bin/
 
+# dev-loop session state (`.agent/` specs, plans, reviews) — per-run scratch, never committed
+.agent/
+
 # macOS
 .DS_Store
